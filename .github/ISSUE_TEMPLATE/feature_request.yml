@@ -1,0 +1,28 @@
+name: Feature Request
+description: Suggest a new feature, hotkey, or UX improvement for GamePiP
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the gaming or overlay workflow you want to improve.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe how you'd like this feature to work in GamePiP.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Additional context
+      description: Optional screenshots, hotkey ideas, or notes.
+    validations:
+      required: false

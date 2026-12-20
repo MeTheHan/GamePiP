@@ -1,0 +1,163 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 230" width="100%" height="230" role="img" aria-label="GamePiP — Click-Through YouTube Overlay for Windows Gaming">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B0D13" />
+      <stop offset="50%" stop-color="#111624" />
+      <stop offset="100%" stop-color="#0B0D13" />
+    </linearGradient>
+
+    <radialGradient id="crimsonGlow" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#E11D48" stop-opacity="0.22" />
+      <stop offset="55%" stop-color="#E11D48" stop-opacity="0.05" />
+      <stop offset="100%" stop-color="#0B0D13" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="accentLine" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#E11D48" stop-opacity="0" />
+      <stop offset="25%" stop-color="#F43F5E" stop-opacity="0.9" />
+      <stop offset="50%" stop-color="#FB7185" stop-opacity="1" />
+      <stop offset="75%" stop-color="#F43F5E" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#E11D48" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="titleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="68%" stop-color="#F1F5F9" />
+      <stop offset="100%" stop-color="#FB7185" />
+    </linearGradient>
+
+    <linearGradient id="pipGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1A2033" />
+      <stop offset="100%" stop-color="#0F131E" />
+    </linearGradient>
+
+    <pattern id="dotGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#334155" opacity="0.28" />
+    </pattern>
+
+    <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="4" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <style>
+    .title {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-weight: 800;
+      font-size: 56px;
+      letter-spacing: -1.5px;
+    }
+    .subtitle {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-weight: 500;
+      font-size: 16px;
+      fill: #94A3B8;
+      letter-spacing: 0.3px;
+    }
+    .pill-text {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 600;
+      font-size: 11px;
+      fill: #F8FAFC;
+    }
+    @keyframes floatPip {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-4px); }
+    }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    @keyframes scanLine {
+      0% { transform: translateX(-260px); opacity: 0; }
+      20% { opacity: 0.85; }
+      80% { opacity: 0.85; }
+      100% { transform: translateX(1000px); opacity: 0; }
+    }
+    .pip-float { animation: floatPip 4s ease-in-out infinite; }
+    .pulse-dot { animation: pulseDot 2.2s ease-in-out infinite; }
+    .scan-bar { animation: scanLine 5.5s ease-in-out infinite; }
+  </style>
+
+  <!-- Base container -->
+  <rect x="1" y="1" width="998" height="228" rx="16" fill="url(#bgGrad)" stroke="#232A3B" stroke-width="1.5" />
+  <rect x="1" y="1" width="998" height="228" rx="16" fill="url(#dotGrid)" />
+  <rect x="1" y="1" width="998" height="228" rx="16" fill="url(#crimsonGlow)" />
+
+  <!-- Subtle HUD corner brackets -->
+  <g stroke="#E11D48" stroke-width="2" fill="none" opacity="0.7">
+    <path d="M22 40 L22 22 L40 22" />
+    <path d="M960 22 L978 22 L978 40" />
+    <path d="M22 190 L22 208 L40 208" />
+    <path d="M960 208 L978 208 L978 190" />
+  </g>
+
+  <!-- Animated accent scan line at top edge -->
+  <clipPath id="topClip">
+    <rect x="16" y="1" width="968" height="4" rx="2" />
+  </clipPath>
+  <g clip-path="url(#topClip)">
+    <rect class="scan-bar" x="0" y="1" width="260" height="3" fill="url(#accentLine)" />
+  </g>
+
+  <!-- Left decorative mini game-screen + floating corner PiP icon -->
+  <g transform="translate(88, 63)">
+    <!-- Monitor frame -->
+    <rect x="0" y="0" width="132" height="84" rx="10" fill="#0F1420" stroke="#2B344A" stroke-width="1.8" />
+    <!-- Subtle arena lines inside screen -->
+    <line x1="66" y1="8" x2="66" y2="76" stroke="#1E293B" stroke-width="1.2" stroke-dasharray="4 4" />
+    <circle cx="66" cy="42" r="15" fill="none" stroke="#1E293B" stroke-width="1.2" />
+    <rect x="10" y="64" width="38" height="5" rx="2.5" fill="#1E293B" />
+    <rect x="10" y="72" width="24" height="4" rx="2" fill="#1E293B" />
+    <!-- Floating PiP window in Top-Right corner -->
+    <g class="pip-float">
+      <rect x="64" y="-8" width="76" height="48" rx="7" fill="url(#pipGrad)" stroke="#F43F5E" stroke-width="1.8" filter="url(#softGlow)" />
+      <!-- Play triangle -->
+      <polygon points="96,7 96,25 112,16" fill="#F43F5E" />
+      <!-- Active indicator -->
+      <circle class="pulse-dot" cx="73" cy="2" r="2.6" fill="#22C55E" />
+      <!-- Tiny progress bar -->
+      <rect x="72" y="32" width="60" height="3" rx="1.5" fill="#262F44" />
+      <rect x="72" y="32" width="36" height="3" rx="1.5" fill="#F43F5E" />
+    </g>
+    <!-- Stand -->
+    <rect x="54" y="84" width="24" height="7" rx="2" fill="#232C40" />
+    <rect x="40" y="91" width="52" height="4" rx="2" fill="#2D374E" />
+  </g>
+
+  <!-- Center/Right Brand Title & Subtitle -->
+  <g transform="translate(268, 0)">
+    <!-- Status badge -->
+    <rect x="0" y="42" width="218" height="24" rx="12" fill="#171C2A" stroke="#2D364D" stroke-width="1" />
+    <circle class="pulse-dot" cx="15" cy="54" r="4" fill="#22C55E" />
+    <text x="27" y="58" class="pill-text">ANTI-CHEAT SAFE • WIN32 HUD</text>
+
+    <!-- Main Title -->
+    <text x="0" y="130" class="title" fill="url(#titleGrad)">GamePiP</text>
+
+    <!-- Subtitle -->
+    <text x="2" y="162" class="subtitle">Always-on-top, click-through YouTube overlay for Borderless Fullscreen gaming.</text>
+
+    <!-- Feature keycap pills -->
+    <g transform="translate(0, 179)">
+      <rect x="0" y="0" width="114" height="22" rx="6" fill="#161B28" stroke="#2B344A" stroke-width="1" />
+      <text x="11" y="15" class="pill-text" fill="#FB7185">Ctrl+Alt+L Lock</text>
+
+      <rect x="122" y="0" width="126" height="22" rx="6" fill="#161B28" stroke="#2B344A" stroke-width="1" />
+      <text x="133" y="15" class="pill-text">4-Corner Snap</text>
+
+      <rect x="256" y="0" width="128" height="22" rx="6" fill="#161B28" stroke="#2B344A" stroke-width="1" />
+      <text x="267" y="15" class="pill-text">Zero Focus Steal</text>
+
+      <rect x="392" y="0" width="116" height="22" rx="6" fill="#161B28" stroke="#2B344A" stroke-width="1" />
+      <text x="403" y="15" class="pill-text">WebView2 GPU</text>
+    </g>
+  </g>
+
+  <!-- Bottom subtle hairline -->
+  <rect x="140" y="227" width="720" height="2" rx="1" fill="url(#accentLine)" opacity="0.65" />
+</svg>
