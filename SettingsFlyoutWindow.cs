@@ -10,8 +10,8 @@ using System.Windows.Media.Animation;
 namespace GamePiP;
 
 /// <summary>
-/// Rock-solid, animated floating Settings & Account Flyout.
-/// Owned by MainWindow so the TopMost watchdog never buries it behind the video!
+/// Crash-safe, smoothly animated floating Settings, Language (EN/TR), Account & Hotkeys Flyout.
+/// Measures only the inner Border (_card) — never calls Window.Measure() before HWND creation!
 /// </summary>
 public sealed class SettingsFlyoutWindow : Window
 {
@@ -20,8 +20,25 @@ public sealed class SettingsFlyoutWindow : Window
 
     private readonly System.Windows.Controls.Button _tabGeneralBtn;
     private readonly System.Windows.Controls.Button _tabAccountBtn;
+    private readonly System.Windows.Controls.Button _langEnBtn;
+    private readonly System.Windows.Controls.Button _langTrBtn;
+    private readonly System.Windows.Controls.Button _closeBtn;
+
     private readonly StackPanel _generalPage;
     private readonly StackPanel _accountPage;
+
+    // Labels updated dynamically on live EN/TR language switch
+    private readonly TextBlock _lblCornerSection;
+    private readonly TextBlock _lblSizeSection;
+    private readonly TextBlock _lblMarginSection;
+    private readonly TextBlock _lblOpacity;
+    private readonly TextBlock _lblVolume;
+    private readonly TextBlock _lblSignInTitle;
+    private readonly TextBlock _lblSignInDesc;
+    private readonly System.Windows.Controls.Button _signInBtn;
+    private readonly TextBlock _lblUnlockNote;
+    private readonly TextBlock _lblHotkeysSection;
+    private readonly List<(TextBlock desc, string key)> _hotkeyDescLabels = new();
 
     private readonly Dictionary<OverlayCorner, System.Windows.Controls.Button> _cornerButtons = new();
     private readonly Dictionary<int, System.Windows.Controls.Button> _sizeButtons = new();
@@ -37,6 +54,7 @@ public sealed class SettingsFlyoutWindow : Window
     private readonly System.Windows.Controls.CheckBox _startupToggle;
 
     private bool _suppressEvents;
+    private bool _isGeneralTab = true;
     public DateTime LastClosedUtc { get; private set; } = DateTime.MinValue;
 
     public SettingsFlyoutWindow(
@@ -50,6 +68,7 @@ public sealed class SettingsFlyoutWindow : Window
         Action<bool> onAutoSkipChanged,
         Action<bool> onAnimationsChanged,
         Action<bool> onStartupChanged,
+        Action<string> onLanguageChanged,
         Action onOpenSignIn)
     {
         Owner = owner;
@@ -63,55 +82,77 @@ public sealed class SettingsFlyoutWindow : Window
 
         _slideTransform = new TranslateTransform(0, 0);
 
-        var root = new StackPanel { Width = 326 };
+        var root = new StackPanel { Width = 336 };
 
-        // --- Header + Tabs + Close ---
+        // --- Header: Tabs + EN/TR Switcher + Close ---
         var headerGrid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var tabBar = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
-        _tabGeneralBtn = MakeTabButton("Ayarlar", () => SwitchTab(isGeneral: true));
-        _tabAccountBtn = MakeTabButton("Hesap & Kısayollar", () => SwitchTab(isGeneral: false));
+        _tabGeneralBtn = MakeTabButton(Loc.T("settings.tab.general"), () => SwitchTab(isGeneral: true));
+        _tabAccountBtn = MakeTabButton(Loc.T("settings.tab.account"), () => SwitchTab(isGeneral: false));
         tabBar.Children.Add(_tabGeneralBtn);
         tabBar.Children.Add(_tabAccountBtn);
         headerGrid.Children.Add(tabBar);
 
-        var closeBtn = new System.Windows.Controls.Button
+        var rightHeader = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+        // Compact EN | TR language switcher pill
+        var langContainer = new Border
+        {
+            Background = BrushFromHex("#181E2E"),
+            BorderBrush = BrushFromHex("#2A334A"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(2),
+            Margin = new Thickness(0, 0, 5, 0)
+        };
+        var langStack = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+        _langEnBtn = MakeLangBtn("EN", () => onLanguageChanged("en"));
+        _langTrBtn = MakeLangBtn("TR", () => onLanguageChanged("tr"));
+        langStack.Children.Add(_langEnBtn);
+        langStack.Children.Add(_langTrBtn);
+        langContainer.Child = langStack;
+        rightHeader.Children.Add(langContainer);
+
+        _closeBtn = new System.Windows.Controls.Button
         {
             Style = (Style)System.Windows.Application.Current.FindResource("HudIconButton"),
             Content = "✕",
             FontSize = 11,
-            ToolTip = "Kapat"
+            ToolTip = Loc.T("settings.close.tip")
         };
-        closeBtn.Click += (_, _) => CloseFlyout();
-        Grid.SetColumn(closeBtn, 1);
-        headerGrid.Children.Add(closeBtn);
+        _closeBtn.Click += (_, _) => CloseFlyout();
+        rightHeader.Children.Add(_closeBtn);
+
+        Grid.SetColumn(rightHeader, 1);
+        headerGrid.Children.Add(rightHeader);
         root.Children.Add(headerGrid);
 
         // ==================== PAGE 1: GENERAL SETTINGS ====================
         _generalPage = new StackPanel();
 
-        // 1. Corners
-        _generalPage.Children.Add(MakeSectionLabel("Köşe Konumu"));
+        _lblCornerSection = MakeSectionLabel(Loc.T("settings.section.corner"));
+        _generalPage.Children.Add(_lblCornerSection);
         var cornerGrid = new UniformGrid { Columns = 4, Rows = 1, Margin = new Thickness(0, 0, 0, 10) };
-        AddCornerBtn(cornerGrid, OverlayCorner.TopLeft, "Sol Üst", onSnapCorner);
-        AddCornerBtn(cornerGrid, OverlayCorner.TopRight, "Sağ Üst", onSnapCorner);
-        AddCornerBtn(cornerGrid, OverlayCorner.BottomLeft, "Sol Alt", onSnapCorner);
-        AddCornerBtn(cornerGrid, OverlayCorner.BottomRight, "Sağ Alt", onSnapCorner);
+        AddCornerBtn(cornerGrid, OverlayCorner.TopLeft, Loc.T("settings.corner.tl"), onSnapCorner);
+        AddCornerBtn(cornerGrid, OverlayCorner.TopRight, Loc.T("settings.corner.tr"), onSnapCorner);
+        AddCornerBtn(cornerGrid, OverlayCorner.BottomLeft, Loc.T("settings.corner.bl"), onSnapCorner);
+        AddCornerBtn(cornerGrid, OverlayCorner.BottomRight, Loc.T("settings.corner.br"), onSnapCorner);
         _generalPage.Children.Add(cornerGrid);
 
-        // 2. Sizes (16:9)
-        _generalPage.Children.Add(MakeSectionLabel("Pencere Boyutu (16:9)"));
+        _lblSizeSection = MakeSectionLabel(Loc.T("settings.section.size"));
+        _generalPage.Children.Add(_lblSizeSection);
         var sizeGrid = new UniformGrid { Columns = 4, Rows = 1, Margin = new Thickness(0, 0, 0, 10) };
-        AddSizeBtn(sizeGrid, 280, 158, "Mini", onSetSize);
-        AddSizeBtn(sizeGrid, 360, 202, "Küçük", onSetSize);
-        AddSizeBtn(sizeGrid, 480, 270, "Orta", onSetSize);
-        AddSizeBtn(sizeGrid, 640, 360, "Büyük", onSetSize);
+        AddSizeBtn(sizeGrid, 280, 158, Loc.T("settings.size.xs"), onSetSize);
+        AddSizeBtn(sizeGrid, 360, 202, Loc.T("settings.size.s"), onSetSize);
+        AddSizeBtn(sizeGrid, 480, 270, Loc.T("settings.size.m"), onSetSize);
+        AddSizeBtn(sizeGrid, 640, 360, Loc.T("settings.size.l"), onSetSize);
         _generalPage.Children.Add(sizeGrid);
 
-        // 3. Screen Margin
-        _generalPage.Children.Add(MakeSectionLabel("Köşe Boşluğu"));
+        _lblMarginSection = MakeSectionLabel(Loc.T("settings.section.margin"));
+        _generalPage.Children.Add(_lblMarginSection);
         var marginGrid = new UniformGrid { Columns = 4, Rows = 1, Margin = new Thickness(0, 0, 0, 11) };
         AddMarginBtn(marginGrid, 0, "0 px", onMarginChanged);
         AddMarginBtn(marginGrid, 8, "8 px", onMarginChanged);
@@ -119,16 +160,8 @@ public sealed class SettingsFlyoutWindow : Window
         AddMarginBtn(marginGrid, 24, "24 px", onMarginChanged);
         _generalPage.Children.Add(marginGrid);
 
-        // 4. Opacity Slider (initialize TextBlock BEFORE attaching event!)
-        _opacityText = new TextBlock
-        {
-            Text = "100%",
-            Foreground = BrushFromHex("#F8FAFC"),
-            FontFamily = new System.Windows.Media.FontFamily("Segoe UI Semibold"),
-            FontSize = 11.5,
-            TextAlignment = TextAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center
-        };
+        // Opacity Slider
+        _opacityText = MakeValueText("100%");
         _opacitySlider = new Slider
         {
             Minimum = 0.30,
@@ -144,18 +177,11 @@ public sealed class SettingsFlyoutWindow : Window
             _opacityText.Text = $"{Math.Round(e.NewValue * 100)}%";
             onOpacityChanged(e.NewValue);
         };
-        _generalPage.Children.Add(MakeSliderRow("Opaklık", _opacitySlider, _opacityText));
+        _lblOpacity = MakeSliderLabel(Loc.T("settings.slider.opacity"));
+        _generalPage.Children.Add(MakeSliderRow(_lblOpacity, _opacitySlider, _opacityText));
 
-        // 5. Volume Slider
-        _volumeText = new TextBlock
-        {
-            Text = "75%",
-            Foreground = BrushFromHex("#F8FAFC"),
-            FontFamily = new System.Windows.Media.FontFamily("Segoe UI Semibold"),
-            FontSize = 11.5,
-            TextAlignment = TextAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center
-        };
+        // Volume Slider
+        _volumeText = MakeValueText("75%");
         _volumeSlider = new Slider
         {
             Minimum = 0,
@@ -174,9 +200,9 @@ public sealed class SettingsFlyoutWindow : Window
             _volumeText.Text = $"{vol}%";
             onVolumeChanged(vol);
         };
-        _generalPage.Children.Add(MakeSliderRow("Video Sesi", _volumeSlider, _volumeText));
+        _lblVolume = MakeSliderLabel(Loc.T("settings.slider.volume"));
+        _generalPage.Children.Add(MakeSliderRow(_lblVolume, _volumeSlider, _volumeText));
 
-        // Divider
         _generalPage.Children.Add(new Border
         {
             Height = 1,
@@ -184,11 +210,10 @@ public sealed class SettingsFlyoutWindow : Window
             Margin = new Thickness(0, 6, 0, 8)
         });
 
-        // 6. Sleek Toggle Switches
-        _videoOnlyToggle = MakeToggle("Sadece Video Modu (temiz tam görünüm)", v => onVideoOnlyChanged(v));
-        _autoSkipToggle = MakeToggle("YouTube Reklamlarını Otomatik Atla", v => onAutoSkipChanged(v));
-        _animationsToggle = MakeToggle("Akıcı Köşe & Boyut Animasyonları", v => onAnimationsChanged(v));
-        _startupToggle = MakeToggle("Windows Başlangıcında Çalıştır", v => onStartupChanged(v));
+        _videoOnlyToggle = MakeToggle(Loc.T("settings.toggle.videoonly"), v => onVideoOnlyChanged(v));
+        _autoSkipToggle = MakeToggle(Loc.T("settings.toggle.autoskip"), v => onAutoSkipChanged(v));
+        _animationsToggle = MakeToggle(Loc.T("settings.toggle.animations"), v => onAnimationsChanged(v));
+        _startupToggle = MakeToggle(Loc.T("settings.toggle.startup"), v => onStartupChanged(v));
 
         _generalPage.Children.Add(_videoOnlyToggle);
         _generalPage.Children.Add(_autoSkipToggle);
@@ -200,7 +225,6 @@ public sealed class SettingsFlyoutWindow : Window
         // ==================== PAGE 2: ACCOUNT & HOTKEYS ====================
         _accountPage = new StackPanel { Visibility = Visibility.Collapsed };
 
-        // Easy 1-Click Google/YouTube Sign-In Card
         var signInCard = new Border
         {
             Background = BrushFromHex("#171D2D"),
@@ -211,38 +235,47 @@ public sealed class SettingsFlyoutWindow : Window
             Margin = new Thickness(0, 0, 0, 10)
         };
         var signInStack = new StackPanel();
-        signInStack.Children.Add(new TextBlock
+        _lblSignInTitle = new TextBlock
         {
-            Text = "Kolay YouTube / Google Girişi",
+            Text = Loc.T("settings.signin.title"),
             Foreground = BrushFromHex("#F8FAFC"),
             FontFamily = new System.Windows.Media.FontFamily("Segoe UI Semibold"),
             FontSize = 12,
             Margin = new Thickness(0, 0, 0, 3)
-        });
-        signInStack.Children.Add(new TextBlock
+        };
+        _lblSignInDesc = new TextBlock
         {
-            Text = "Küçük pencerede uğraşmadan geniş tarayıcı penceresinde giriş yapın; oturumunuz anında paylaşılır.",
+            Text = Loc.T("settings.signin.desc"),
             Foreground = BrushFromHex("#94A3B8"),
             FontSize = 11,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 8)
-        });
-        var signInBtn = new System.Windows.Controls.Button
+        };
+        _signInBtn = new System.Windows.Controls.Button
         {
-            Content = "YouTube Hesabına Giriş Yap",
+            Content = Loc.T("settings.signin.btn"),
             Style = (Style)System.Windows.Application.Current.FindResource("HudPrimaryButton")
         };
-        signInBtn.Click += (_, _) =>
+        _signInBtn.Click += (_, _) =>
         {
             CloseFlyout();
             onOpenSignIn();
         };
-        signInStack.Children.Add(signInBtn);
+        signInStack.Children.Add(_lblSignInTitle);
+        signInStack.Children.Add(_lblSignInDesc);
+        signInStack.Children.Add(_signInBtn);
         signInCard.Child = signInStack;
         _accountPage.Children.Add(signInCard);
 
-        // Easy Unlock Reminder Card
-        var unlockCard = new Border
+        _lblUnlockNote = new TextBlock
+        {
+            Foreground = BrushFromHex("#E2E8F0"),
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 16,
+            Text = Loc.T("settings.unlock.note")
+        };
+        _accountPage.Children.Add(new Border
         {
             Background = BrushFromHex("#141B29"),
             BorderBrush = BrushFromHex("#22C55E"),
@@ -250,27 +283,19 @@ public sealed class SettingsFlyoutWindow : Window
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(10, 8, 10, 8),
             Margin = new Thickness(0, 0, 0, 10),
-            Child = new TextBlock
-            {
-                Foreground = BrushFromHex("#E2E8F0"),
-                FontSize = 11,
-                TextWrapping = TextWrapping.Wrap,
-                LineHeight = 16,
-                Text = "Kilidi Açmak İçin Kısayol Ezberlemene Gerek Yok:\n• Görev Çubuğundaki GamePiP ikonuna tıkla\n• Sağ alttaki Tepsi ikonuna tek tıkla\n• Veya GamePiP.exe'yi tekrar aç"
-            }
-        };
-        _accountPage.Children.Add(unlockCard);
+            Child = _lblUnlockNote
+        });
 
-        // Hotkeys Table
-        _accountPage.Children.Add(MakeSectionLabel("Oyun İçi Global Kısayollar"));
+        _lblHotkeysSection = MakeSectionLabel(Loc.T("settings.section.hotkeys"));
+        _accountPage.Children.Add(_lblHotkeysSection);
         var hkStack = new StackPanel();
-        hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + L", "Kilitle / Kilidi Aç (Fare oyuna geçer)"));
-        hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + H", "Gizle / Göster"));
-        hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + 1 / 2 / 3 / 4", "Sol Üst / Sağ Üst / Sol Alt / Sağ Alt"));
-        hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + Space", "Oynat / Duraklat"));
-        hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + M", "Sesi Kapat / Aç"));
-        hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + ↑ / ↓", "Opaklık ±10%"));
-        hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + ← / →", "10sn Geri / İleri Sar"));
+        hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + L", "hk.lock"));
+        hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + H", "hk.hide"));
+        hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + 1 / 2 / 3 / 4", "hk.corners"));
+        hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + Space", "hk.play"));
+        hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + M", "hk.mute"));
+        hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + ↑ / ↓", "hk.opacity"));
+        hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + ← / →", "hk.seek"));
         _accountPage.Children.Add(hkStack);
 
         root.Children.Add(_accountPage);
@@ -289,12 +314,65 @@ public sealed class SettingsFlyoutWindow : Window
 
         Content = _card;
         SwitchTab(isGeneral: true);
+        UpdateLanguageToggleStyle();
 
         Deactivated += (_, _) =>
         {
             if (IsVisible)
                 CloseFlyout();
         };
+    }
+
+    public void ApplyLanguage()
+    {
+        _tabGeneralBtn.Content = Loc.T("settings.tab.general");
+        _tabAccountBtn.Content = Loc.T("settings.tab.account");
+        _closeBtn.ToolTip = Loc.T("settings.close.tip");
+
+        _lblCornerSection.Text = Loc.T("settings.section.corner");
+        _cornerButtons[OverlayCorner.TopLeft].Content = Loc.T("settings.corner.tl");
+        _cornerButtons[OverlayCorner.TopRight].Content = Loc.T("settings.corner.tr");
+        _cornerButtons[OverlayCorner.BottomLeft].Content = Loc.T("settings.corner.bl");
+        _cornerButtons[OverlayCorner.BottomRight].Content = Loc.T("settings.corner.br");
+
+        _lblSizeSection.Text = Loc.T("settings.section.size");
+        _sizeButtons[280].Content = Loc.T("settings.size.xs");
+        _sizeButtons[360].Content = Loc.T("settings.size.s");
+        _sizeButtons[480].Content = Loc.T("settings.size.m");
+        _sizeButtons[640].Content = Loc.T("settings.size.l");
+
+        _lblMarginSection.Text = Loc.T("settings.section.margin");
+        _lblOpacity.Text = Loc.T("settings.slider.opacity");
+        _lblVolume.Text = Loc.T("settings.slider.volume");
+
+        _videoOnlyToggle.Content = Loc.T("settings.toggle.videoonly");
+        _autoSkipToggle.Content = Loc.T("settings.toggle.autoskip");
+        _animationsToggle.Content = Loc.T("settings.toggle.animations");
+        _startupToggle.Content = Loc.T("settings.toggle.startup");
+
+        _lblSignInTitle.Text = Loc.T("settings.signin.title");
+        _lblSignInDesc.Text = Loc.T("settings.signin.desc");
+        _signInBtn.Content = Loc.T("settings.signin.btn");
+        _lblUnlockNote.Text = Loc.T("settings.unlock.note");
+        _lblHotkeysSection.Text = Loc.T("settings.section.hotkeys");
+
+        foreach (var (desc, key) in _hotkeyDescLabels)
+            desc.Text = Loc.T(key);
+
+        UpdateLanguageToggleStyle();
+    }
+
+    private void UpdateLanguageToggleStyle()
+    {
+        var active = BrushFromHex("#E11D48");
+        var inactive = System.Windows.Media.Brushes.Transparent;
+        var white = BrushFromHex("#FFFFFF");
+        var muted = BrushFromHex("#94A3B8");
+
+        _langTrBtn.Background = Loc.IsTurkish ? active : inactive;
+        _langTrBtn.Foreground = Loc.IsTurkish ? white : muted;
+        _langEnBtn.Background = !Loc.IsTurkish ? active : inactive;
+        _langEnBtn.Foreground = !Loc.IsTurkish ? white : muted;
     }
 
     public void SyncState(AppSettings settings)
@@ -313,6 +391,7 @@ public sealed class SettingsFlyoutWindow : Window
         _startupToggle.IsChecked = AppSettings.GetStartWithWindows();
 
         HighlightActivePills(settings);
+        UpdateLanguageToggleStyle();
 
         _suppressEvents = false;
     }
@@ -335,6 +414,7 @@ public sealed class SettingsFlyoutWindow : Window
 
     public void ShowNear(Window anchor, AppSettings settings, bool openAccountTab = false)
     {
+        ApplyLanguage();
         SyncState(settings);
         SwitchTab(!openAccountTab);
         RepositionNear(anchor);
@@ -344,11 +424,12 @@ public sealed class SettingsFlyoutWindow : Window
 
         Show();
         Activate();
+        // Refine position cleanly once actual HWND dimensions are available
+        RepositionNear(anchor);
 
         var hwnd = new WindowInteropHelper(this).Handle;
         NativeMethods.EnforceTopMost(hwnd);
 
-        // Smooth fade + slide entrance
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         _card.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
         _slideTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-8, 0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
@@ -356,13 +437,15 @@ public sealed class SettingsFlyoutWindow : Window
 
     public void RepositionNear(Window anchor)
     {
-        UpdateLayout();
-        Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        // IMPORTANT: Measure _card (Border), NEVER call Window.Measure() before Show() — calling Window.Measure()
+        // without an HWND hits WPF's internal Window.GetWindowMinMax() -> Invariant.FailFast crash!
+        _card.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
 
-        double w = DesiredSize.Width > 0 ? DesiredSize.Width : 354;
-        double h = DesiredSize.Height > 0 ? DesiredSize.Height : 410;
+        double w = ActualWidth > 10 ? ActualWidth : (_card.DesiredSize.Width > 10 ? _card.DesiredSize.Width : 362);
+        double h = ActualHeight > 10 ? ActualHeight : (_card.DesiredSize.Height > 10 ? _card.DesiredSize.Height : 415);
 
-        double targetLeft = anchor.Left + anchor.ActualWidth - w;
+        double anchorW = anchor.ActualWidth > 0 ? anchor.ActualWidth : anchor.Width;
+        double targetLeft = anchor.Left + anchorW - w;
         double targetTop = anchor.Top + 38;
 
         double minLeft = SystemParameters.VirtualScreenLeft + 10;
@@ -384,13 +467,14 @@ public sealed class SettingsFlyoutWindow : Window
 
     private void SwitchTab(bool isGeneral)
     {
+        _isGeneralTab = isGeneral;
         _generalPage.Visibility = isGeneral ? Visibility.Visible : Visibility.Collapsed;
         _accountPage.Visibility = isGeneral ? Visibility.Collapsed : Visibility.Visible;
 
         var active = (Style)System.Windows.Application.Current.FindResource("HudPillButtonActive");
         var normal = (Style)System.Windows.Application.Current.FindResource("HudPillButton");
-        _tabGeneralBtn.Style = isGeneral ? active : normal;
-        _tabAccountBtn.Style = isGeneral ? normal : active;
+        _tabGeneralBtn.Style = _isGeneralTab ? active : normal;
+        _tabAccountBtn.Style = _isGeneralTab ? normal : active;
     }
 
     private void AddCornerBtn(UniformGrid grid, OverlayCorner corner, string label, Action<OverlayCorner> onClick)
@@ -442,11 +526,43 @@ public sealed class SettingsFlyoutWindow : Window
         {
             Content = label,
             Height = 27,
-            Padding = new Thickness(11, 2, 11, 2),
-            Margin = new Thickness(0, 0, 6, 0)
+            Padding = new Thickness(9, 2, 9, 2),
+            Margin = new Thickness(0, 0, 5, 0)
         };
         btn.Click += (_, _) => onClick();
         return btn;
+    }
+
+    private static System.Windows.Controls.Button MakeLangBtn(string text, Action onClick)
+    {
+        var btn = new System.Windows.Controls.Button
+        {
+            Content = text,
+            FontFamily = new System.Windows.Media.FontFamily("Segoe UI Semibold"),
+            FontSize = 10.5,
+            Width = 26,
+            Height = 20,
+            BorderThickness = new Thickness(0),
+            Cursor = System.Windows.Input.Cursors.Hand,
+            Padding = new Thickness(0)
+        };
+        btn.Template = CreateCompactLangTemplate();
+        btn.Click += (_, _) => onClick();
+        return btn;
+    }
+
+    private static ControlTemplate CreateCompactLangTemplate()
+    {
+        var template = new ControlTemplate(typeof(System.Windows.Controls.Button));
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
+        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+        presenter.SetValue(ContentPresenter.HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Center);
+        presenter.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(presenter);
+        template.VisualTree = border;
+        return template;
     }
 
     private static TextBlock MakeSectionLabel(string text) => new()
@@ -458,21 +574,32 @@ public sealed class SettingsFlyoutWindow : Window
         Margin = new Thickness(2, 0, 0, 5)
     };
 
-    private static Grid MakeSliderRow(string label, Slider slider, TextBlock valueText)
+    private static TextBlock MakeSliderLabel(string text) => new()
+    {
+        Text = text,
+        Foreground = BrushFromHex("#CBD5E1"),
+        FontSize = 11.5,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
+    private static TextBlock MakeValueText(string text) => new()
+    {
+        Text = text,
+        Foreground = BrushFromHex("#F8FAFC"),
+        FontFamily = new System.Windows.Media.FontFamily("Segoe UI Semibold"),
+        FontSize = 11.5,
+        TextAlignment = TextAlignment.Right,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
+    private static Grid MakeSliderRow(TextBlock label, Slider slider, TextBlock valueText)
     {
         var g = new Grid { Margin = new Thickness(2, 2, 2, 6) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(74) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
 
-        var lbl = new TextBlock
-        {
-            Text = label,
-            Foreground = BrushFromHex("#CBD5E1"),
-            FontSize = 11.5,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        g.Children.Add(lbl);
+        g.Children.Add(label);
         Grid.SetColumn(slider, 1);
         g.Children.Add(slider);
         Grid.SetColumn(valueText, 2);
@@ -493,7 +620,7 @@ public sealed class SettingsFlyoutWindow : Window
         return cb;
     }
 
-    private static Grid MakeHotkeyRow(string keys, string desc)
+    private Grid MakeHotkeyRow(string keys, string descKey)
     {
         var g = new Grid { Margin = new Thickness(0, 2, 0, 2) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(132) });
@@ -520,12 +647,13 @@ public sealed class SettingsFlyoutWindow : Window
 
         var text = new TextBlock
         {
-            Text = desc,
+            Text = Loc.T(descKey),
             Foreground = BrushFromHex("#CBD5E1"),
             FontSize = 11,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
+        _hotkeyDescLabels.Add((text, descKey));
         Grid.SetColumn(text, 1);
         g.Children.Add(text);
         return g;

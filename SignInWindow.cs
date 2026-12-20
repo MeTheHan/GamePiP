@@ -27,7 +27,7 @@ public sealed class SignInWindow : Window
     {
         _sharedEnvironment = sharedEnvironment;
         Owner = owner;
-        Title = "GamePiP — Google / YouTube Hesabına Giriş";
+        Title = Loc.T("signin.window.title");
         Width = 960;
         Height = 700;
         MinWidth = 680;
@@ -40,7 +40,6 @@ public sealed class SignInWindow : Window
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(48) });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        // Top info & Done bar
         var header = new Border
         {
             Background = BrushFromHex("#121622"),
@@ -65,7 +64,7 @@ public sealed class SignInWindow : Window
         };
         _statusText = new TextBlock
         {
-            Text = "Google / YouTube hesabınıza giriş yapın — oturumunuz otomatik olarak overlay ile senkronlanır.",
+            Text = Loc.T("signin.banner"),
             Foreground = BrushFromHex("#E2E8F0"),
             FontFamily = new System.Windows.Media.FontFamily("Segoe UI"),
             FontSize = 12,
@@ -77,7 +76,7 @@ public sealed class SignInWindow : Window
 
         var doneBtn = new System.Windows.Controls.Button
         {
-            Content = "Giriş Tamamlandı — Overlay'e Dön",
+            Content = Loc.T("signin.done.btn"),
             Height = 30,
             Padding = new Thickness(12, 0, 12, 0),
             Style = (Style)System.Windows.Application.Current.FindResource("HudPrimaryButton"),
@@ -94,7 +93,6 @@ public sealed class SignInWindow : Window
         header.Child = headerGrid;
         layout.Children.Add(header);
 
-        // WebView2 sharing the main overlay's cookie/profile jar
         _webView = new WebView2
         {
             DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 11, 13, 19)
@@ -121,7 +119,6 @@ public sealed class SignInWindow : Window
             await _webView.EnsureCoreWebView2Async(_sharedEnvironment);
             var core = _webView.CoreWebView2;
 
-            // Standard Desktop Edge User-Agent so Google never flags WebView as unsupported
             core.Settings.UserAgent = YouTubeHelper.DesktopChromeUserAgent;
             core.Settings.AreDefaultContextMenusEnabled = true;
             core.Settings.IsStatusBarEnabled = false;
@@ -134,7 +131,6 @@ public sealed class SignInWindow : Window
                 if (src.Contains("youtube.com", StringComparison.OrdinalIgnoreCase) &&
                     !src.Contains("accounts.google.com", StringComparison.OrdinalIgnoreCase))
                 {
-                    // Check if user is now signed in on YouTube
                     await Task.Delay(700);
                     try
                     {
@@ -144,7 +140,7 @@ public sealed class SignInWindow : Window
                             _autoClosing = true;
                             SignedInSuccessfully = true;
                             _statusDot.Background = BrushFromHex("#22C55E");
-                            _statusText.Text = "Giriş başarılı! Overlay güncelleniyor...";
+                            _statusText.Text = Loc.T("signin.success");
                             await Task.Delay(850);
                             Close();
                         }
@@ -157,7 +153,7 @@ public sealed class SignInWindow : Window
         }
         catch (Exception ex)
         {
-            _statusText.Text = $"Giriş penceresi başlatılamadı: {ex.Message}";
+            _statusText.Text = $"{Loc.T("signin.error")} {ex.Message}";
         }
     }
 

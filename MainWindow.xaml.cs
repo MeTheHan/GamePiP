@@ -52,6 +52,8 @@ public partial class MainWindow : Window
         WebView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 11, 13, 19);
 
         _settings = AppSettings.Load();
+        Loc.SetLanguage(_settings.Language);
+
         _toastWindow = new ToastWindow();
         _animator = new WindowAnimator(this);
 
@@ -66,6 +68,8 @@ public partial class MainWindow : Window
         }
         catch { }
 
+        ApplyLanguage();
+
         UrlTextBox.Text = _settings.LastUrl;
         UpdateUrlPlaceholder();
 
@@ -74,7 +78,6 @@ public partial class MainWindow : Window
         Height = _settings.VideoHeight + TopBarHeight;
         _suppressSizeSave = false;
 
-        // Lightweight 1.5s TopMost watchdog — never interferes with Flyout, SignInWindow, or glide animations!
         _topMostTimer = new DispatcherTimer
         {
             Interval = TimeSpan.FromMilliseconds(1500)
@@ -99,6 +102,38 @@ public partial class MainWindow : Window
         Closing += MainWindow_Closing;
         Closed += MainWindow_Closed;
         UrlTextBox.TextChanged += (_, _) => UpdateUrlPlaceholder();
+    }
+
+    private void ApplyLanguage()
+    {
+        Title = _isLocked ? Loc.T("app.title.locked") : Loc.T("app.title");
+        StatusDot.ToolTip = Loc.T("topbar.status.tip");
+        BackBtn.ToolTip = Loc.T("topbar.back.tip");
+        HomeBtn.ToolTip = Loc.T("topbar.home.tip");
+        UrlTextBox.ToolTip = Loc.T("topbar.url.tip");
+        UrlPlaceholder.Text = Loc.T("topbar.url.placeholder");
+        SignInBtn.ToolTip = Loc.T("topbar.signin.tip");
+        ExpandBtn.ToolTip = Loc.T("topbar.expand.tip");
+        TopLeftBtn.ToolTip = Loc.T("topbar.tl.tip");
+        TopRightBtn.ToolTip = Loc.T("topbar.tr.tip");
+        SettingsBtn.ToolTip = Loc.T("topbar.settings.tip");
+        LockBtn.ToolTip = Loc.T("topbar.lock.tip");
+        HideBtn.ToolTip = Loc.T("topbar.hide.tip");
+        CloseBtn.ToolTip = Loc.T("topbar.close.tip");
+        if (LoadingText.Visibility == Visibility.Visible)
+            LoadingText.Text = Loc.T("loading.youtube");
+
+        _settingsFlyout?.ApplyLanguage();
+        _trayManager?.ApplyLanguage();
+    }
+
+    private void ChangeLanguage(string langCode)
+    {
+        _settings.Language = langCode;
+        Loc.SetLanguage(langCode);
+        _settings.ScheduleSave();
+        ApplyLanguage();
+        ShowHudToast(Loc.T("toast.lang"), 1300);
     }
 
     private void MainWindow_SourceInitialized(object? sender, EventArgs e)
@@ -142,13 +177,14 @@ public partial class MainWindow : Window
             {
                 _settings.SmoothAnimations = enabled;
                 _settings.ScheduleSave();
-                ShowHudToast(enabled ? "Akıcı Animasyonlar Açık" : "Animasyonlar Kapalı", 1300);
+                ShowHudToast(enabled ? Loc.T("toast.anim.on") : Loc.T("toast.anim.off"), 1300);
             },
             onStartupChanged: enabled =>
             {
                 AppSettings.SetStartWithWindows(enabled);
-                ShowHudToast(enabled ? "Windows ile başlatma açık" : "Windows ile başlatma kapalı", 1400);
+                ShowHudToast(enabled ? Loc.T("toast.startup.on") : Loc.T("toast.startup.off"), 1400);
             },
+            onLanguageChanged: ChangeLanguage,
             onOpenSignIn: OpenSignInWindow);
 
         if (_settings.Corner == OverlayCorner.Custom && _settings.Left >= 0 && _settings.Top >= 0)
@@ -188,7 +224,6 @@ public partial class MainWindow : Window
         if (!_isInitialized || !_isLocked) return;
         if ((DateTime.UtcNow - _lockedAtUtc).TotalMilliseconds < 400) return;
 
-        // Taskbar click / Alt+Tab immediately unlocks so user is never trapped!
         SetLockMode(false);
     }
 
@@ -219,7 +254,6 @@ public partial class MainWindow : Window
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.IsZoomControlEnabled = true;
 
-            // Automatically catch cramped Google Login redirects and open the spacious SignInWindow instead!
             core.NavigationStarting += (_, args) =>
             {
                 if (!string.IsNullOrEmpty(args.Uri) &&
@@ -271,7 +305,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            LoadingText.Text = $"WebView2 başlatılamadı:\n{ex.Message}";
+            LoadingText.Text = $"{Loc.T("loading.error")}\n{ex.Message}";
         }
     }
 
@@ -291,7 +325,7 @@ public partial class MainWindow : Window
             if (signIn.SignedInSuccessfully)
             {
                 WebView.CoreWebView2?.Reload();
-                ShowHudToast("Google / YouTube oturumu güncellendi!", 2400);
+                ShowHudToast(Loc.T("toast.signin.done"), 2400);
             }
         }
         finally
@@ -306,7 +340,6 @@ public partial class MainWindow : Window
         if (WebView.CoreWebView2 == null) return;
         try
         {
-            // When in Expanded Browse mode, let user browse full YouTube freely
             bool useCleanVideo = _settings.VideoOnlyMode && !_isExpandedBrowse;
             await WebView.CoreWebView2.ExecuteScriptAsync(
                 YouTubeHelper.GetCleanModeScript(useCleanVideo, _settings.AutoSkipAds, _settings.Volume));
@@ -403,7 +436,7 @@ public partial class MainWindow : Window
         if (_isExpandedBrowse)
         {
             ExitExpandedBrowse(animate: _settings.SmoothAnimations);
-            ShowHudToast("Köşe boyutuna dönüldü", 1300);
+            ShowHudToast(Loc.T("toast.browse.off"), 1300);
         }
         else
         {
@@ -415,7 +448,7 @@ public partial class MainWindow : Window
             double targetY = screenTop + (screenHeight - targetH) / 2.0;
 
             GlideBounds(targetX, targetY, targetW, targetH, _settings.SmoothAnimations, () => _ = ApplyCleanVideoScriptAsync());
-            ShowHudToast("Geniş Gezinme Modu (YouTube'da rahatça ara)", 1800);
+            ShowHudToast(Loc.T("toast.browse.on"), 1800);
         }
     }
 
@@ -442,7 +475,7 @@ public partial class MainWindow : Window
             TopBar.Visibility = Visibility.Collapsed;
             OuterBorder.BorderThickness = new Thickness(0);
             ResizeMode = ResizeMode.NoResize;
-            Title = "GamePiP — Kilitli (Açmak için tıkla)";
+            Title = Loc.T("app.title.locked");
 
             double targetW = _settings.VideoWidth;
             double targetH = _settings.VideoHeight;
@@ -460,7 +493,7 @@ public partial class MainWindow : Window
             TopBar.Visibility = Visibility.Visible;
             OuterBorder.BorderThickness = new Thickness(1);
             ResizeMode = ResizeMode.CanResize;
-            Title = "GamePiP";
+            Title = Loc.T("app.title");
 
             double targetW = _settings.VideoWidth;
             double targetH = _settings.VideoHeight + TopBarHeight;
@@ -473,9 +506,7 @@ public partial class MainWindow : Window
         _trayManager?.UpdateState(IsVisible, _isLocked);
 
         ShowHudToast(
-            _isLocked
-                ? "Kilitli — Fare oyuna geçer (Açmak: Görev Çubuğu / Tepsi / Ctrl+Alt+L)"
-                : "Kilit Açıldı — Düzenleme modu",
+            _isLocked ? Loc.T("toast.locked") : Loc.T("toast.unlocked"),
             durationMs: _isLocked ? 2800 : 1500);
     }
 
@@ -486,14 +517,14 @@ public partial class MainWindow : Window
             _settingsFlyout?.CloseFlyout();
             Hide();
             _trayManager?.UpdateState(false, _isLocked);
-            ShowHudToast("GamePiP Gizlendi (Tepsi veya Ctrl+Alt+H ile aç)");
+            ShowHudToast(Loc.T("toast.hidden"));
         }
         else
         {
             Show();
             NativeMethods.ApplyOverlayWindowStyles(_hwnd, _isLocked, _settings.Opacity);
             _trayManager?.UpdateState(true, _isLocked);
-            ShowHudToast("GamePiP Gösteriliyor", 1300);
+            ShowHudToast(Loc.T("toast.shown"), 1300);
         }
     }
 
@@ -530,7 +561,7 @@ public partial class MainWindow : Window
             OverlayCorner.TopLeft => (screenLeft + margin, screenTop + margin),
             OverlayCorner.BottomLeft => (screenLeft + margin, screenTop + screenHeight - winH - margin),
             OverlayCorner.BottomRight => (screenLeft + screenWidth - winW - margin, screenTop + screenHeight - winH - margin),
-            _ => (screenLeft + screenWidth - winW - margin, screenTop + margin) // TopRight default
+            _ => (screenLeft + screenWidth - winW - margin, screenTop + margin)
         };
     }
 
@@ -579,11 +610,11 @@ public partial class MainWindow : Window
         {
             string label = corner switch
             {
-                OverlayCorner.TopLeft => "Sol Üst Köşe",
-                OverlayCorner.TopRight => "Sağ Üst Köşe",
-                OverlayCorner.BottomLeft => "Sol Alt Köşe",
-                OverlayCorner.BottomRight => "Sağ Alt Köşe",
-                _ => "Köşe"
+                OverlayCorner.TopLeft => Loc.T("toast.corner.tl"),
+                OverlayCorner.TopRight => Loc.T("toast.corner.tr"),
+                OverlayCorner.BottomLeft => Loc.T("toast.corner.bl"),
+                OverlayCorner.BottomRight => Loc.T("toast.corner.br"),
+                _ => Loc.T("toast.corner.tr")
             };
             _toastWindow.ShowToast(label, tx, ty, winW, 1300);
         }
@@ -602,7 +633,7 @@ public partial class MainWindow : Window
         _settings.ScheduleSave();
 
         GlideBounds(tx, ty, videoWidth, winH, animate);
-        _toastWindow.ShowToast($"Boyut: {(int)videoWidth} × {(int)videoHeight}", tx, ty, videoWidth, 1300);
+        _toastWindow.ShowToast($"{Loc.T("toast.size")}: {(int)videoWidth} × {(int)videoHeight}", tx, ty, videoWidth, 1300);
     }
 
     private void SetOpacityLive(double value)
@@ -618,7 +649,7 @@ public partial class MainWindow : Window
         double next = Math.Clamp(Math.Round(_settings.Opacity + delta, 2), 0.30, 1.0);
         SetOpacityLive(next);
         _settingsFlyout?.SyncState(_settings);
-        ShowHudToast($"Opaklık: {Math.Round(next * 100)}%", 1300);
+        ShowHudToast($"{Loc.T("toast.opacity")}: {Math.Round(next * 100)}%", 1300);
     }
 
     private void SetVolumeLive(int volumePercent)
@@ -635,7 +666,7 @@ public partial class MainWindow : Window
         _settings.VideoOnlyMode = enabled;
         _settings.ScheduleSave();
         _ = ApplyCleanVideoScriptAsync();
-        ShowHudToast(enabled ? "Sadece Video Modu Açık" : "Normal YouTube Görünümü", 1400);
+        ShowHudToast(enabled ? Loc.T("toast.videoonly.on") : Loc.T("toast.videoonly.off"), 1400);
     }
 
     private void SetAutoSkipAds(bool enabled)
@@ -643,7 +674,7 @@ public partial class MainWindow : Window
         _settings.AutoSkipAds = enabled;
         _settings.ScheduleSave();
         _ = ApplyCleanVideoScriptAsync();
-        ShowHudToast(enabled ? "Otomatik Reklam Atlama Açık" : "Otomatik Reklam Atlama Kapalı", 1400);
+        ShowHudToast(enabled ? Loc.T("toast.autoskip.on") : Loc.T("toast.autoskip.off"), 1400);
     }
 
     private async Task TogglePlayPauseAsync()
@@ -653,9 +684,9 @@ public partial class MainWindow : Window
         {
             var result = await WebView.CoreWebView2.ExecuteScriptAsync(YouTubeHelper.TogglePlayPauseScript);
             if (result.Contains("PLAYING", StringComparison.Ordinal))
-                ShowHudToast("Oynatılıyor", 1200);
+                ShowHudToast(Loc.T("toast.playing"), 1200);
             else if (result.Contains("PAUSED", StringComparison.Ordinal))
-                ShowHudToast("Duraklatıldı", 1200);
+                ShowHudToast(Loc.T("toast.paused"), 1200);
         }
         catch { }
     }
@@ -667,9 +698,9 @@ public partial class MainWindow : Window
         {
             var result = await WebView.CoreWebView2.ExecuteScriptAsync(YouTubeHelper.ToggleMuteScript);
             if (result.Contains("MUTED", StringComparison.Ordinal))
-                ShowHudToast("Ses Kapatıldı", 1200);
+                ShowHudToast(Loc.T("toast.muted"), 1200);
             else if (result.Contains("UNMUTED", StringComparison.Ordinal))
-                ShowHudToast("Ses Açıldı", 1200);
+                ShowHudToast(Loc.T("toast.unmuted"), 1200);
         }
         catch { }
     }
@@ -680,7 +711,8 @@ public partial class MainWindow : Window
         try
         {
             await WebView.CoreWebView2.ExecuteScriptAsync(YouTubeHelper.SeekScript(seconds));
-            ShowHudToast(seconds > 0 ? $"+{seconds}sn" : $"{seconds}sn", 1100);
+            string unit = Loc.IsTurkish ? "sn" : "s";
+            ShowHudToast(seconds > 0 ? $"+{seconds}{unit}" : $"{seconds}{unit}", 1100);
         }
         catch { }
     }
@@ -792,7 +824,6 @@ public partial class MainWindow : Window
     {
         if (_settingsFlyout == null) return;
 
-        // Debounce guard: if clicking SettingsBtn just closed the flyout via Deactivated, don't immediately re-open!
         if (_settingsFlyout.IsVisible || (DateTime.UtcNow - _settingsFlyout.LastClosedUtc).TotalMilliseconds < 260)
         {
             _settingsFlyout.CloseFlyout();

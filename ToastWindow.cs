@@ -77,10 +77,10 @@ public sealed class ToastWindow : Window
     {
         _label.Text = message;
 
-        UpdateLayout();
-        Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        // Measure the inner Border (NEVER call Measure() on a Window before its HWND exists!)
+        _pill.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
 
-        double toastWidth = DesiredSize.Width > 0 ? DesiredSize.Width : 240;
+        double toastWidth = _pill.DesiredSize.Width > 0 ? _pill.DesiredSize.Width : 240;
         double targetLeft = anchorLeft + (anchorWidth - toastWidth) / 2.0;
         double targetTop = anchorTop + 6;
 

@@ -81,8 +81,8 @@ Standard browser Picture-in-Picture breaks down the moment you launch a game lik
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>📐 Vsync-Locked Glide Animations &amp; Custom Controls</h3>
-      Corner snaps (<code>Ctrl+Alt+1–4</code>), size presets (<code>Mini</code> / <code>S</code> / <code>M</code> / <code>L</code>), margin presets (<code>0–24px</code>), and Expand/Collapse transitions glide smoothly via vsync-locked atomic <code>SetWindowPos</code> frames with quintic ease-out. Configure opacity, volume, auto-skip ads, and Start with Windows from a sleek dark flyout with custom sliders &amp; toggle switches.
+      <h3>📐 Vsync-Locked Glide Animations, Custom Controls &amp; EN/TR UI</h3>
+      Corner snaps (<code>Ctrl+Alt+1–4</code>), size presets (<code>Mini</code> / <code>S</code> / <code>M</code> / <code>L</code>), margin presets (<code>0–24px</code>), and Expand/Collapse transitions glide smoothly via vsync-locked atomic <code>SetWindowPos</code> frames with quintic ease-out. Switch live between <b>English</b> and <b>Türkçe</b> (auto-detected from Windows on first launch) and tune opacity, volume, auto-skip ads, and Start with Windows from a sleek dark flyout.
     </td>
     <td width="50%" valign="top">
       <h3>⚡ Silky-Smooth 60fps Gaming Architecture</h3>

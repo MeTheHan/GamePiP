@@ -37,6 +37,7 @@ public sealed class AppSettings
     public bool AutoSkipAds { get; set; } = true;
     public bool SmoothAnimations { get; set; } = true;
     public int ScreenMargin { get; set; } = 16;
+    public string Language { get; set; } = "auto";
 
     public static string AppDataFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GamePiP");

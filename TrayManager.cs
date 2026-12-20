@@ -9,8 +9,22 @@ public sealed class TrayManager : IDisposable
 {
     private readonly NotifyIcon _notifyIcon;
     private readonly Icon _trayIcon;
-    private readonly ToolStripMenuItem _lockMenuItem;
     private readonly ToolStripMenuItem _visibilityMenuItem;
+    private readonly ToolStripMenuItem _lockMenuItem;
+    private readonly ToolStripMenuItem _playPauseItem;
+    private readonly ToolStripMenuItem _cornerMenu;
+    private readonly ToolStripMenuItem _tlItem;
+    private readonly ToolStripMenuItem _trItem;
+    private readonly ToolStripMenuItem _blItem;
+    private readonly ToolStripMenuItem _brItem;
+    private readonly ToolStripMenuItem _sizeMenu;
+    private readonly ToolStripMenuItem _sizeSItem;
+    private readonly ToolStripMenuItem _sizeMItem;
+    private readonly ToolStripMenuItem _sizeLItem;
+    private readonly ToolStripMenuItem _exitItem;
+
+    private bool _lastVisible = true;
+    private bool _lastLocked;
 
     public TrayManager(
         Action onShowOrUnlock,
@@ -25,55 +39,73 @@ public sealed class TrayManager : IDisposable
 
         var menu = new ContextMenuStrip();
 
-        _visibilityMenuItem = new ToolStripMenuItem("Gizle / Göster (Ctrl+Alt+H)", null, (_, _) => onToggleVisibility());
-        _lockMenuItem = new ToolStripMenuItem("Kilitle / Aç (Ctrl+Alt+L)", null, (_, _) => onToggleLock());
-        var playPauseItem = new ToolStripMenuItem("Oynat / Duraklat (Ctrl+Alt+Space)", null, (_, _) => onPlayPause());
+        _visibilityMenuItem = new ToolStripMenuItem("", null, (_, _) => onToggleVisibility());
+        _lockMenuItem = new ToolStripMenuItem("", null, (_, _) => onToggleLock());
+        _playPauseItem = new ToolStripMenuItem("", null, (_, _) => onPlayPause());
 
-        var cornerMenu = new ToolStripMenuItem("Köşe Seç");
-        cornerMenu.DropDownItems.Add("Sol Üst (Ctrl+Alt+1)", null, (_, _) => onSnapCorner(OverlayCorner.TopLeft));
-        cornerMenu.DropDownItems.Add("Sağ Üst (Ctrl+Alt+2)", null, (_, _) => onSnapCorner(OverlayCorner.TopRight));
-        cornerMenu.DropDownItems.Add("Sol Alt (Ctrl+Alt+3)", null, (_, _) => onSnapCorner(OverlayCorner.BottomLeft));
-        cornerMenu.DropDownItems.Add("Sağ Alt (Ctrl+Alt+4)", null, (_, _) => onSnapCorner(OverlayCorner.BottomRight));
+        _cornerMenu = new ToolStripMenuItem("");
+        _tlItem = new ToolStripMenuItem("", null, (_, _) => onSnapCorner(OverlayCorner.TopLeft));
+        _trItem = new ToolStripMenuItem("", null, (_, _) => onSnapCorner(OverlayCorner.TopRight));
+        _blItem = new ToolStripMenuItem("", null, (_, _) => onSnapCorner(OverlayCorner.BottomLeft));
+        _brItem = new ToolStripMenuItem("", null, (_, _) => onSnapCorner(OverlayCorner.BottomRight));
+        _cornerMenu.DropDownItems.AddRange([_tlItem, _trItem, _blItem, _brItem]);
 
-        var sizeMenu = new ToolStripMenuItem("Boyut");
-        sizeMenu.DropDownItems.Add("Küçük (320 × 180)", null, (_, _) => onSetSize(320, 180));
-        sizeMenu.DropDownItems.Add("Orta (480 × 270)", null, (_, _) => onSetSize(480, 270));
-        sizeMenu.DropDownItems.Add("Büyük (640 × 360)", null, (_, _) => onSetSize(640, 360));
+        _sizeMenu = new ToolStripMenuItem("");
+        _sizeSItem = new ToolStripMenuItem("", null, (_, _) => onSetSize(360, 202));
+        _sizeMItem = new ToolStripMenuItem("", null, (_, _) => onSetSize(480, 270));
+        _sizeLItem = new ToolStripMenuItem("", null, (_, _) => onSetSize(640, 360));
+        _sizeMenu.DropDownItems.AddRange([_sizeSItem, _sizeMItem, _sizeLItem]);
 
-        var exitItem = new ToolStripMenuItem("Çıkış", null, (_, _) => onExit());
+        _exitItem = new ToolStripMenuItem("", null, (_, _) => onExit());
 
         menu.Items.Add(_visibilityMenuItem);
         menu.Items.Add(_lockMenuItem);
-        menu.Items.Add(playPauseItem);
+        menu.Items.Add(_playPauseItem);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(cornerMenu);
-        menu.Items.Add(sizeMenu);
+        menu.Items.Add(_cornerMenu);
+        menu.Items.Add(_sizeMenu);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(exitItem);
+        menu.Items.Add(_exitItem);
 
         _notifyIcon = new NotifyIcon
         {
             Icon = _trayIcon,
-            Text = "GamePiP — Kilidi açmak için tek tıkla",
             Visible = true,
             ContextMenuStrip = menu
         };
 
-        // Single left-click immediately shows & unlocks (zero guesswork if hotkeys are forgotten!)
         _notifyIcon.MouseClick += (_, e) =>
         {
             if (e.Button == MouseButtons.Left)
                 onShowOrUnlock();
         };
+
+        ApplyLanguage();
+    }
+
+    public void ApplyLanguage()
+    {
+        _playPauseItem.Text = Loc.T("tray.playpause");
+        _cornerMenu.Text = Loc.T("tray.corners");
+        _tlItem.Text = Loc.T("tray.corner.tl");
+        _trItem.Text = Loc.T("tray.corner.tr");
+        _blItem.Text = Loc.T("tray.corner.bl");
+        _brItem.Text = Loc.T("tray.corner.br");
+        _sizeMenu.Text = Loc.T("tray.size");
+        _sizeSItem.Text = Loc.T("tray.size.s");
+        _sizeMItem.Text = Loc.T("tray.size.m");
+        _sizeLItem.Text = Loc.T("tray.size.l");
+        _exitItem.Text = Loc.T("tray.exit");
+        UpdateState(_lastVisible, _lastLocked);
     }
 
     public void UpdateState(bool isVisible, bool isLocked)
     {
-        _visibilityMenuItem.Text = isVisible ? "Gizle (Ctrl+Alt+H)" : "Göster (Ctrl+Alt+H)";
-        _lockMenuItem.Text = isLocked ? "Kilidi Aç (Ctrl+Alt+L)" : "Kilitle / Oyun Modu (Ctrl+Alt+L)";
-        _notifyIcon.Text = isLocked
-            ? "GamePiP (Kilitli) — Açmak için tek tıkla"
-            : "GamePiP — Oyun İçi YouTube Overlay";
+        _lastVisible = isVisible;
+        _lastLocked = isLocked;
+        _visibilityMenuItem.Text = isVisible ? Loc.T("tray.hide") : Loc.T("tray.show");
+        _lockMenuItem.Text = isLocked ? Loc.T("tray.unlock") : Loc.T("tray.lock");
+        _notifyIcon.Text = isLocked ? Loc.T("tray.tooltip.locked") : Loc.T("tray.tooltip.unlocked");
     }
 
     public static Icon CreateAppIcon()
