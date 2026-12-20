@@ -5,6 +5,12 @@ namespace GamePiP;
 
 internal static class YouTubeHelper
 {
+    public const string DesktopChromeUserAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36 Edg/134.0.0.0";
+
+    public const string GoogleSignInUrl =
+        "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Ddesktop%26next%3Dhttps%253A%252F%252Fwww.youtube.com%252F";
+
     private static readonly Regex VideoIdRegex = new(@"^[a-zA-Z0-9_-]{11}$", RegexOptions.Compiled);
 
     public static string NormalizeInputToUrl(string input)
@@ -45,15 +51,18 @@ internal static class YouTubeHelper
         return "https://www.youtube.com/results?search_query=" + Uri.EscapeDataString(trimmed);
     }
 
-    /// <summary>
-    /// Event-driven Pure Video Mode injector (zero setInterval polling overhead while gaming).
-    /// </summary>
-    public static string GetCleanModeScript(bool enabled)
+    public static string GetCleanModeScript(bool videoOnlyEnabled, bool autoSkipAds, int volumePercent)
     {
-        string enabledLiteral = enabled ? "true" : "false";
+        string videoOnlyLit = videoOnlyEnabled ? "true" : "false";
+        string autoSkipLit = autoSkipAds ? "true" : "false";
+        double volNormalized = Math.Clamp(volumePercent / 100.0, 0.0, 1.0);
+        string volLit = volNormalized.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
         return $$"""
         (function() {
-            window.__gamePipVideoOnly = {{enabledLiteral}};
+            window.__gamePipVideoOnly = {{videoOnlyLit}};
+            window.__gamePipAutoSkip = {{autoSkipLit}};
+            window.__gamePipVolume = {{volLit}};
 
             function ensureStyleTag() {
                 let style = document.getElementById('gamepip-clean-style');
@@ -70,87 +79,107 @@ internal static class YouTubeHelper
                 return location.pathname === '/watch' || location.pathname.startsWith('/live/');
             }
 
+            function applyVolume() {
+                const v = document.querySelector('video');
+                if (v && typeof window.__gamePipVolume === 'number') {
+                    if (Math.abs(v.volume - window.__gamePipVolume) > 0.02) {
+                        v.volume = window.__gamePipVolume;
+                    }
+                }
+            }
+
+            function trySkipAd() {
+                if (!window.__gamePipAutoSkip) return;
+                const skipBtn = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern');
+                if (skipBtn && skipBtn.offsetParent !== null) {
+                    skipBtn.click();
+                }
+            }
+
             function applyGamePipLayout() {
                 const style = ensureStyleTag();
                 const shouldClean = window.__gamePipVideoOnly && isWatchPage();
-                if (style.dataset.mode === (shouldClean ? 'clean' : 'normal')) return;
-                style.dataset.mode = shouldClean ? 'clean' : 'normal';
+                if (style.dataset.mode !== (shouldClean ? 'clean' : 'normal')) {
+                    style.dataset.mode = shouldClean ? 'clean' : 'normal';
+                    if (shouldClean) {
+                        style.textContent = `
+                            html, body {
+                                overflow: hidden !important;
+                                background: #000 !important;
+                                margin: 0 !important;
+                                padding: 0 !important;
+                            }
+                            #masthead-container,
+                            ytd-masthead,
+                            #secondary,
+                            #below,
+                            #comments,
+                            #guide,
+                            tp-yt-app-drawer,
+                            ytd-mini-guide-renderer,
+                            ytd-merch-shelf-renderer,
+                            #chat-container,
+                            ytd-live-chat-frame {
+                                display: none !important;
+                            }
+                            #page-manager, ytd-watch-flexy, ytd-app, #content, #columns, #primary, #primary-inner {
+                                margin: 0 !important;
+                                padding: 0 !important;
+                                transform: none !important;
+                                contain: none !important;
+                            }
+                            #full-bleed-container,
+                            #player-theater-container,
+                            #player,
+                            #player-container,
+                            #player-container-outer,
+                            #player-container-inner,
+                            #ytd-player,
+                            #movie_player {
+                                position: fixed !important;
+                                top: 0 !important;
+                                left: 0 !important;
+                                width: 100vw !important;
+                                height: 100vh !important;
+                                min-height: 100vh !important;
+                                max-width: 100vw !important;
+                                max-height: 100vh !important;
+                                margin: 0 !important;
+                                padding: 0 !important;
+                                z-index: 999999 !important;
+                                background: #000 !important;
+                            }
+                            .html5-video-container,
+                            video.html5-main-video {
+                                width: 100vw !important;
+                                height: 100vh !important;
+                                left: 0 !important;
+                                top: 0 !important;
+                                object-fit: contain !important;
+                            }
+                            .ytp-chrome-bottom {
+                                width: calc(100vw - 24px) !important;
+                                left: 12px !important;
+                            }
+                            .ytp-fullscreen-button,
+                            .ytp-size-button,
+                            .ytp-miniplayer-button {
+                                display: none !important;
+                            }
+                        `;
+                    } else {
+                        style.textContent = `
+                            ::-webkit-scrollbar { width: 6px; height: 6px; }
+                            ::-webkit-scrollbar-track { background: #0f1117; }
+                            ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+                        `;
+                    }
 
-                if (shouldClean) {
-                    style.textContent = `
-                        html, body {
-                            overflow: hidden !important;
-                            background: #000 !important;
-                            margin: 0 !important;
-                            padding: 0 !important;
-                        }
-                        #masthead-container,
-                        ytd-masthead,
-                        #secondary,
-                        #below,
-                        #comments,
-                        #guide,
-                        tp-yt-app-drawer,
-                        ytd-mini-guide-renderer,
-                        ytd-merch-shelf-renderer,
-                        #chat-container,
-                        ytd-live-chat-frame {
-                            display: none !important;
-                        }
-                        #page-manager, ytd-watch-flexy, ytd-app, #content, #columns, #primary, #primary-inner {
-                            margin: 0 !important;
-                            padding: 0 !important;
-                            transform: none !important;
-                            contain: none !important;
-                        }
-                        #full-bleed-container,
-                        #player-theater-container,
-                        #player,
-                        #player-container,
-                        #player-container-outer,
-                        #player-container-inner,
-                        #ytd-player,
-                        #movie_player {
-                            position: fixed !important;
-                            top: 0 !important;
-                            left: 0 !important;
-                            width: 100vw !important;
-                            height: 100vh !important;
-                            min-height: 100vh !important;
-                            max-width: 100vw !important;
-                            max-height: 100vh !important;
-                            margin: 0 !important;
-                            padding: 0 !important;
-                            z-index: 999999 !important;
-                            background: #000 !important;
-                        }
-                        .html5-video-container,
-                        video.html5-main-video {
-                            width: 100vw !important;
-                            height: 100vh !important;
-                            left: 0 !important;
-                            top: 0 !important;
-                            object-fit: contain !important;
-                        }
-                        .ytp-chrome-bottom {
-                            width: calc(100vw - 24px) !important;
-                            left: 12px !important;
-                        }
-                        .ytp-fullscreen-button,
-                        .ytp-size-button,
-                        .ytp-miniplayer-button {
-                            display: none !important;
-                        }
-                    `;
-                } else {
-                    style.textContent = `
-                        ::-webkit-scrollbar { width: 6px; height: 6px; }
-                        ::-webkit-scrollbar-track { background: #0f1117; }
-                        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
-                    `;
+                    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
                 }
 
-                requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+                applyVolume();
+                trySkipAd();
             }
 
             if (!window.__gamePipHooked) {
@@ -158,12 +187,45 @@ internal static class YouTubeHelper
                 window.addEventListener('yt-navigate-finish', applyGamePipLayout);
                 window.addEventListener('yt-page-data-updated', applyGamePipLayout);
                 window.addEventListener('popstate', applyGamePipLayout);
+
+                // Lightweight observer only on player ad container when present
+                const adObs = new MutationObserver(() => trySkipAd());
+                const attachObserver = () => {
+                    const player = document.getElementById('movie_player');
+                    if (player && !player.__gamePipObserved) {
+                        player.__gamePipObserved = true;
+                        adObs.observe(player, { childList: true, subtree: true });
+                    }
+                };
+                window.addEventListener('yt-navigate-finish', attachObserver);
+                attachObserver();
             }
 
             applyGamePipLayout();
         })();
         """;
     }
+
+    public static string SetVolumeScript(int volumePercent)
+    {
+        double v = Math.Clamp(volumePercent / 100.0, 0.0, 1.0);
+        string lit = v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        return $$"""
+        (function() {
+            window.__gamePipVolume = {{lit}};
+            const v = document.querySelector('video');
+            if (v) { v.volume = {{lit}}; if ({{lit}} > 0 && v.muted) v.muted = false; }
+        })();
+        """;
+    }
+
+    public const string CheckLoggedInScript = """
+        (function() {
+            if (!location.hostname.includes('youtube.com')) return 'OTHER';
+            const avatar = document.querySelector('#avatar-btn, button#avatar-btn, img#img.yt-img-shadow[alt="Avatar image"]');
+            return avatar ? 'LOGGED_IN' : 'LOGGED_OUT';
+        })();
+        """;
 
     public const string TogglePlayPauseScript = """
         (function() {

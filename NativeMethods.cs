@@ -19,6 +19,7 @@ internal static class NativeMethods
 
     public const uint SWP_NOSIZE = 0x0001;
     public const uint SWP_NOMOVE = 0x0002;
+    public const uint SWP_NOZORDER = 0x0004;
     public const uint SWP_NOACTIVATE = 0x0010;
     public const uint SWP_FRAMECHANGED = 0x0020;
     public const uint SWP_NOSENDCHANGING = 0x0400;
@@ -84,12 +85,6 @@ internal static class NativeMethods
             SetWindowLong32(hWnd, GWL_EXSTYLE, unchecked((int)style));
     }
 
-    /// <summary>
-    /// Applies Win32 overlay styles smartly:
-    /// - Keeps window on Taskbar (no WS_EX_TOOLWINDOW) so user can always click Taskbar to unlock even if hotkeys are forgotten.
-    /// - When locked: WS_EX_TRANSPARENT routes 100% of mouse events directly to the game underneath (untouchable!).
-    /// - Only enables WS_EX_LAYERED when actually needed (locked or opacity < 100%) so DirectComposition stays silky-smooth!
-    /// </summary>
     public static void ApplyOverlayWindowStyles(IntPtr hwnd, bool clickThrough, double opacity)
     {
         if (hwnd == IntPtr.Zero) return;
@@ -98,7 +93,7 @@ internal static class NativeMethods
         long exStyle = GetExStyle(hwnd);
         long newStyle = exStyle | WS_EX_TOPMOST;
 
-        // Keep taskbar button visible so user is never trapped in Lock mode
+        // Keep Taskbar button visible so user can never get stuck in Lock mode
         newStyle &= ~WS_EX_TOOLWINDOW;
         newStyle &= ~WS_EX_NOACTIVATE;
 
@@ -129,9 +124,6 @@ internal static class NativeMethods
         }
     }
 
-    /// <summary>
-    /// Fast path for opacity slider: updates alpha with a single syscall and zero frame rebuilds.
-    /// </summary>
     public static void UpdateOpacityFast(IntPtr hwnd, bool clickThrough, double opacity)
     {
         if (hwnd == IntPtr.Zero) return;
@@ -191,9 +183,6 @@ internal static class NativeMethods
             int preference = DWMWCP_ROUND;
             DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref preference, sizeof(int));
         }
-        catch
-        {
-            // Ignored on Windows 10
-        }
+        catch { }
     }
 }

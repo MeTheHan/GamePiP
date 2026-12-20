@@ -75,14 +75,14 @@ Standard browser Picture-in-Picture breaks down the moment you launch a game lik
       Locking collapses all chrome to <code>0px</code> and enables Win32 <code>WS_EX_TRANSPARENT</code> so mouse movement and clicks pass 100% straight to your game. Forgot the hotkey? Just <b>click GamePiP on the Taskbar</b>, <b>single-click the Tray icon</b>, or re-open <code>GamePiP.exe</code> to unlock instantly.
     </td>
     <td width="50%" valign="top">
-      <h3>🎬 Pure Video Mode (100% Video Compatibility)</h3>
-      Instead of fragile <code>/embed</code> iframes that fail on music or copyrighted videos, GamePiP loads real YouTube inside a persistent WebView2 profile (keeping your login &amp; Premium) and cleanly pins <code>#movie_player</code> edge-to-edge on <code>/watch</code> and <code>/live</code> pages while keeping home &amp; search browsable.
+      <h3>🎬 1-Click Google Sign-In, Browse Mode &amp; Auto-Skip Ads</h3>
+      Signing in inside a tiny corner box is painful — click the <b>Account icon</b> (or YouTube's own Sign-In button) to open a roomy desktop <code>SignInWindow</code> that shares your profile cookies and auto-syncs on completion. Expand to a <code>940×580</code> browse window anytime, adjust video volume directly, and let <b>Auto-Skip Ads</b> click YouTube's skip button automatically mid-match.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>📐 Multi-Monitor 4-Corner Snap &amp; Presets</h3>
-      Jump instantly between <b>Top-Left</b>, <b>Top-Right</b>, <b>Bottom-Left</b>, and <b>Bottom-Right</b> on any DPI-scaled monitor with <code>Ctrl+Alt+1–4</code>, double-click the top bar to flip top corners, or choose 16:9 presets (<code>320×180</code>, <code>480×270</code>, <code>640×360</code>) and live <code>30%–100%</code> opacity.
+      <h3>📐 Vsync-Locked Glide Animations &amp; Custom Controls</h3>
+      Corner snaps (<code>Ctrl+Alt+1–4</code>), size presets (<code>Mini</code> / <code>S</code> / <code>M</code> / <code>L</code>), margin presets (<code>0–24px</code>), and Expand/Collapse transitions glide smoothly via vsync-locked atomic <code>SetWindowPos</code> frames with quintic ease-out. Configure opacity, volume, auto-skip ads, and Start with Windows from a sleek dark flyout with custom sliders &amp; toggle switches.
     </td>
     <td width="50%" valign="top">
       <h3>⚡ Silky-Smooth 60fps Gaming Architecture</h3>
@@ -111,8 +111,10 @@ flowchart TD
     WV2 --> YTHelper["YouTubeHelper (Event-Driven Pure-Video CSS/JS)"]
     WV2 --> MediaCtrl["In-Game JS Media Control (Play / Mute / Seek)"]
 
+    Coordinator --> Anim["WindowAnimator (Vsync Atomic Glide)"]
+    Coordinator --> SignIn["SignInWindow (Shared WebView2 Profile Login)"]
     Coordinator --> Flyout["SettingsFlyoutWindow + Animated ToastWindow"]
-    Coordinator --> Settings["AppSettings (Debounced Async LocalAppData JSON)"]
+    Coordinator --> Settings["AppSettings (Debounced Async JSON + Startup)"]
 ```
 
 ---

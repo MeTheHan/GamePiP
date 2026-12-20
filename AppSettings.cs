@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Win32;
 
 namespace GamePiP;
 
@@ -17,6 +18,9 @@ public enum OverlayCorner
 
 public sealed class AppSettings
 {
+    private const string RunRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string RunValueName = "GamePiP";
+
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private CancellationTokenSource? _saveDebounceCts;
     private readonly object _saveLock = new();
@@ -28,7 +32,10 @@ public sealed class AppSettings
     public double VideoWidth { get; set; } = 480;
     public double VideoHeight { get; set; } = 270;
     public double Opacity { get; set; } = 1.0;
+    public int Volume { get; set; } = 75;
     public bool VideoOnlyMode { get; set; } = true;
+    public bool AutoSkipAds { get; set; } = true;
+    public bool SmoothAnimations { get; set; } = true;
     public int ScreenMargin { get; set; } = 16;
 
     public static string AppDataFolder =>
@@ -37,6 +44,45 @@ public sealed class AppSettings
     public static string SettingsFilePath => Path.Combine(AppDataFolder, "settings.json");
 
     public static string WebViewProfileFolder => Path.Combine(AppDataFolder, "WebView2Profile");
+
+    public static bool GetStartWithWindows()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunRegistryPath, writable: false);
+            var val = key?.GetValue(RunValueName) as string;
+            return !string.IsNullOrWhiteSpace(val);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static void SetStartWithWindows(bool enable)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunRegistryPath, writable: true)
+                         ?? Registry.CurrentUser.CreateSubKey(RunRegistryPath);
+            if (key == null) return;
+
+            if (enable)
+            {
+                var exePath = Environment.ProcessPath;
+                if (!string.IsNullOrWhiteSpace(exePath))
+                    key.SetValue(RunValueName, $"\"{exePath}\"");
+            }
+            else
+            {
+                key.DeleteValue(RunValueName, throwOnMissingValue: false);
+            }
+        }
+        catch
+        {
+            // Ignore registry permission errors
+        }
+    }
 
     public static AppSettings Load()
     {
@@ -49,8 +95,10 @@ public sealed class AppSettings
                 if (loaded != null)
                 {
                     loaded.Opacity = Math.Clamp(loaded.Opacity, 0.30, 1.0);
+                    loaded.Volume = Math.Clamp(loaded.Volume, 0, 100);
                     loaded.VideoWidth = Math.Clamp(loaded.VideoWidth, 280, 1400);
                     loaded.VideoHeight = Math.Clamp(loaded.VideoHeight, 158, 900);
+                    loaded.ScreenMargin = Math.Clamp(loaded.ScreenMargin, 0, 64);
                     if (string.IsNullOrWhiteSpace(loaded.LastUrl))
                         loaded.LastUrl = "https://www.youtube.com";
                     return loaded;
@@ -65,10 +113,7 @@ public sealed class AppSettings
         return new AppSettings();
     }
 
-    /// <summary>
-    /// Debounced background save so dragging, resizing, or sliding opacity never touches disk on the UI thread.
-    /// </summary>
-    public void ScheduleSave(int delayMs = 450)
+    public void ScheduleSave(int delayMs = 400)
     {
         CancellationToken token;
         lock (_saveLock)
@@ -87,10 +132,7 @@ public sealed class AppSettings
                 if (!token.IsCancellationRequested)
                     SaveImmediate();
             }
-            catch (OperationCanceledException)
-            {
-                // Superseded by newer change
-            }
+            catch (OperationCanceledException) { }
         }, token);
     }
 
@@ -104,10 +146,7 @@ public sealed class AppSettings
                 var json = JsonSerializer.Serialize(this, JsonOptions);
                 File.WriteAllText(SettingsFilePath, json);
             }
-            catch
-            {
-                // Ignore transient write errors
-            }
+            catch { }
         }
     }
 }

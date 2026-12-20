@@ -9,12 +9,13 @@ using System.Windows.Threading;
 namespace GamePiP;
 
 /// <summary>
-/// Non-intrusive, click-through, smoothly animated HUD toast floating above games and WebView2.
+/// Non-intrusive, click-through, smoothly animated HUD toast (fade + slide) floating above games and WebView2.
 /// </summary>
 public sealed class ToastWindow : Window
 {
     private readonly TextBlock _label;
     private readonly Border _pill;
+    private readonly TranslateTransform _slide;
     private readonly DispatcherTimer _hideTimer;
 
     public ToastWindow()
@@ -30,6 +31,8 @@ public sealed class ToastWindow : Window
         ResizeMode = ResizeMode.NoResize;
         SizeToContent = SizeToContent.WidthAndHeight;
 
+        _slide = new TranslateTransform(0, 0);
+
         _label = new TextBlock
         {
             Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(248, 250, 252)),
@@ -40,12 +43,14 @@ public sealed class ToastWindow : Window
 
         _pill = new Border
         {
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(236, 15, 20, 34)),
-            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(215, 225, 29, 72)),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(238, 15, 20, 34)),
+            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(220, 225, 29, 72)),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(9),
             Padding = new Thickness(13, 7, 13, 7),
+            Margin = new Thickness(0, 8, 0, 8),
             Opacity = 0,
+            RenderTransform = _slide,
             Child = _label
         };
 
@@ -53,7 +58,7 @@ public sealed class ToastWindow : Window
 
         _hideTimer = new DispatcherTimer
         {
-            Interval = TimeSpan.FromMilliseconds(2200)
+            Interval = TimeSpan.FromMilliseconds(2000)
         };
         _hideTimer.Tick += (_, _) =>
         {
@@ -68,7 +73,7 @@ public sealed class ToastWindow : Window
         };
     }
 
-    public void ShowToast(string message, double anchorLeft, double anchorTop, double anchorWidth, int durationMs = 2200)
+    public void ShowToast(string message, double anchorLeft, double anchorTop, double anchorWidth, int durationMs = 2000)
     {
         _label.Text = message;
 
@@ -77,12 +82,12 @@ public sealed class ToastWindow : Window
 
         double toastWidth = DesiredSize.Width > 0 ? DesiredSize.Width : 240;
         double targetLeft = anchorLeft + (anchorWidth - toastWidth) / 2.0;
-        double targetTop = anchorTop + 12;
+        double targetTop = anchorTop + 6;
 
         double maxLeft = SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - toastWidth - 12;
         double minLeft = SystemParameters.VirtualScreenLeft + 12;
         Left = Math.Clamp(targetLeft, minLeft, Math.Max(minLeft, maxLeft));
-        Top = Math.Max(SystemParameters.VirtualScreenTop + 12, targetTop);
+        Top = Math.Max(SystemParameters.VirtualScreenTop + 8, targetTop);
 
         if (!IsVisible)
             Show();
@@ -90,12 +95,9 @@ public sealed class ToastWindow : Window
         var hwnd = new WindowInteropHelper(this).Handle;
         NativeMethods.ApplyToastWindowStyles(hwnd);
 
-        // Smooth fade-in
-        var fadeIn = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
-        _pill.BeginAnimation(OpacityProperty, fadeIn);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        _pill.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+        _slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-6, 0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
 
         _hideTimer.Stop();
         _hideTimer.Interval = TimeSpan.FromMilliseconds(durationMs);
@@ -104,15 +106,14 @@ public sealed class ToastWindow : Window
 
     private void FadeOutAndHide()
     {
-        var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(220))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
-        };
+        var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+        var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease };
         fadeOut.Completed += (_, _) =>
         {
             if (_pill.Opacity <= 0.02)
                 Hide();
         };
         _pill.BeginAnimation(OpacityProperty, fadeOut);
+        _slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, -5, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
     }
 }
