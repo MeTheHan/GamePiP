@@ -21,18 +21,16 @@ internal static class NativeMethods
     public const uint SWP_NOMOVE = 0x0002;
     public const uint SWP_NOACTIVATE = 0x0010;
     public const uint SWP_FRAMECHANGED = 0x0020;
-    public const uint SWP_SHOWWINDOW = 0x0040;
+    public const uint SWP_NOSENDCHANGING = 0x0400;
 
     public const int WM_HOTKEY = 0x0312;
 
     public const uint MOD_ALT = 0x0001;
     public const uint MOD_CONTROL = 0x0002;
-    public const uint MOD_SHIFT = 0x0004;
     public const uint MOD_NOREPEAT = 0x4000;
 
     public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     public const int DWMWCP_ROUND = 2;
-    public const int DWMWCP_ROUNDSMALL = 3;
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLong")]
     private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
@@ -86,33 +84,77 @@ internal static class NativeMethods
             SetWindowLong32(hWnd, GWL_EXSTYLE, unchecked((int)style));
     }
 
+    /// <summary>
+    /// Applies Win32 overlay styles smartly:
+    /// - Keeps window on Taskbar (no WS_EX_TOOLWINDOW) so user can always click Taskbar to unlock even if hotkeys are forgotten.
+    /// - When locked: WS_EX_TRANSPARENT routes 100% of mouse events directly to the game underneath (untouchable!).
+    /// - Only enables WS_EX_LAYERED when actually needed (locked or opacity < 100%) so DirectComposition stays silky-smooth!
+    /// </summary>
     public static void ApplyOverlayWindowStyles(IntPtr hwnd, bool clickThrough, double opacity)
     {
         if (hwnd == IntPtr.Zero) return;
 
+        bool needsLayered = clickThrough || opacity < 0.995;
         long exStyle = GetExStyle(hwnd);
-        exStyle |= WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+        long newStyle = exStyle | WS_EX_TOPMOST;
+
+        // Keep taskbar button visible so user is never trapped in Lock mode
+        newStyle &= ~WS_EX_TOOLWINDOW;
+        newStyle &= ~WS_EX_NOACTIVATE;
 
         if (clickThrough)
-        {
-            exStyle |= WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
-        }
+            newStyle |= WS_EX_TRANSPARENT;
         else
+            newStyle &= ~WS_EX_TRANSPARENT;
+
+        if (needsLayered)
+            newStyle |= WS_EX_LAYERED;
+        else
+            newStyle &= ~WS_EX_LAYERED;
+
+        if (newStyle != exStyle)
         {
-            exStyle &= ~WS_EX_TRANSPARENT;
-            exStyle &= ~WS_EX_NOACTIVATE;
+            SetExStyle(hwnd, newStyle);
+            SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         }
 
-        SetExStyle(hwnd, exStyle);
+        if (needsLayered)
+        {
+            byte alpha = (byte)Math.Clamp(Math.Round(opacity * 255.0), 40, 255);
+            SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
+        }
+    }
 
-        byte alpha = (byte)Math.Clamp(Math.Round(opacity * 255.0), 40, 255);
-        SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
+    /// <summary>
+    /// Fast path for opacity slider: updates alpha with a single syscall and zero frame rebuilds.
+    /// </summary>
+    public static void UpdateOpacityFast(IntPtr hwnd, bool clickThrough, double opacity)
+    {
+        if (hwnd == IntPtr.Zero) return;
 
-        SetWindowPos(
-            hwnd,
-            HWND_TOPMOST,
-            0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        bool needsLayered = clickThrough || opacity < 0.995;
+        long exStyle = GetExStyle(hwnd);
+        bool isLayered = (exStyle & WS_EX_LAYERED) != 0;
+
+        if (needsLayered && !isLayered)
+        {
+            SetExStyle(hwnd, exStyle | WS_EX_LAYERED);
+        }
+        else if (!needsLayered && isLayered)
+        {
+            SetExStyle(hwnd, exStyle & ~WS_EX_LAYERED);
+            return;
+        }
+
+        if (needsLayered)
+        {
+            byte alpha = (byte)Math.Clamp(Math.Round(opacity * 255.0), 40, 255);
+            SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
+        }
     }
 
     public static void ApplyToastWindowStyles(IntPtr hwnd)
@@ -127,7 +169,7 @@ internal static class NativeMethods
             hwnd,
             HWND_TOPMOST,
             0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
     }
 
     public static void EnforceTopMost(IntPtr hwnd)
@@ -138,7 +180,7 @@ internal static class NativeMethods
             hwnd,
             HWND_TOPMOST,
             0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
     }
 
     public static void EnableRoundedCorners(IntPtr hwnd)
@@ -151,7 +193,7 @@ internal static class NativeMethods
         }
         catch
         {
-            // Ignored on Windows 10 where DWMWA_WINDOW_CORNER_PREFERENCE is unsupported
+            // Ignored on Windows 10
         }
     }
 }

@@ -5,7 +5,7 @@ using System.Windows;
 using System.Windows.Forms;
 using System.Windows.Input;
 using System.Windows.Interop;
-using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 
@@ -32,6 +32,7 @@ public partial class MainWindow : Window
     private readonly AppSettings _settings;
     private readonly DispatcherTimer _topMostTimer;
     private readonly ToastWindow _toastWindow;
+    private readonly SettingsFlyoutWindow _settingsFlyout;
     private TrayManager? _trayManager;
 
     private IntPtr _hwnd;
@@ -39,8 +40,7 @@ public partial class MainWindow : Window
     private bool _isLocked;
     private bool _isInitialized;
     private bool _suppressSizeSave;
-    private bool _suppressOpacityChange;
-    private bool _isReallyClosing;
+    private DateTime _lockedAtUtc = DateTime.MinValue;
 
     public MainWindow()
     {
@@ -50,24 +50,36 @@ public partial class MainWindow : Window
         _settings = AppSettings.Load();
         _toastWindow = new ToastWindow();
 
-        // Sync UI controls with saved settings
-        _suppressOpacityChange = true;
-        OpacitySlider.Value = _settings.Opacity;
-        OpacityValueText.Text = $"{Math.Round(_settings.Opacity * 100)}%";
-        VideoOnlyCheckBox.IsChecked = _settings.VideoOnlyMode;
+        _settingsFlyout = new SettingsFlyoutWindow(
+            onSnapCorner: corner => SnapToCorner(corner, showToast: true),
+            onSetSize: (w, h) => ApplyVideoSizePreset(w, h),
+            onOpacityChanged: SetOpacityLive,
+            onVideoOnlyChanged: SetVideoOnlyMode);
+        _settingsFlyout.SyncState(_settings.Opacity, _settings.VideoOnlyMode);
+
+        // Set window icon for Windows Taskbar so it looks crisp and easy to spot
+        try
+        {
+            using var icon = TrayManager.CreateAppIcon();
+            Icon = Imaging.CreateBitmapSourceFromHIcon(
+                icon.Handle,
+                Int32Rect.Empty,
+                BitmapSizeOptions.FromEmptyOptions());
+        }
+        catch { }
+
         UrlTextBox.Text = _settings.LastUrl;
         UpdateUrlPlaceholder();
-        _suppressOpacityChange = false;
 
-        // Set initial size (video area + top bar)
         _suppressSizeSave = true;
         Width = _settings.VideoWidth;
         Height = _settings.VideoHeight + TopBarHeight;
         _suppressSizeSave = false;
 
+        // Lightweight 1.5s watchdog with SWP_NOSENDCHANGING (zero layout stutter)
         _topMostTimer = new DispatcherTimer
         {
-            Interval = TimeSpan.FromMilliseconds(750)
+            Interval = TimeSpan.FromMilliseconds(1500)
         };
         _topMostTimer.Tick += (_, _) =>
         {
@@ -77,6 +89,7 @@ public partial class MainWindow : Window
 
         SourceInitialized += MainWindow_SourceInitialized;
         Loaded += MainWindow_Loaded;
+        Activated += MainWindow_Activated;
         SizeChanged += MainWindow_SizeChanged;
         LocationChanged += MainWindow_LocationChanged;
         Closing += MainWindow_Closing;
@@ -95,7 +108,6 @@ public partial class MainWindow : Window
 
         RegisterAllHotKeys();
 
-        // Restore saved corner or custom position
         if (_settings.Corner == OverlayCorner.Custom && _settings.Left >= 0 && _settings.Top >= 0)
         {
             Left = _settings.Left;
@@ -113,7 +125,7 @@ public partial class MainWindow : Window
             onSnapCorner: corner => Dispatcher.Invoke(() => SnapToCorner(corner, showToast: true)),
             onSetSize: (w, h) => Dispatcher.Invoke(() => ApplyVideoSizePreset(w, h)),
             onPlayPause: () => Dispatcher.Invoke(() => _ = TogglePlayPauseAsync()),
-            onExit: () => Dispatcher.Invoke(ForceClose));
+            onExit: () => Dispatcher.Invoke(Close));
 
         _trayManager.UpdateState(IsVisible, _isLocked);
         _topMostTimer.Start();
@@ -125,14 +137,37 @@ public partial class MainWindow : Window
         await InitializeWebViewAsync();
     }
 
+    /// <summary>
+    /// If the user clicks GamePiP on the Windows Taskbar (or Alt+Tabs to it) while locked,
+    /// automatically unlock! Zero risk of getting stuck even if every shortcut is forgotten.
+    /// Meanwhile, during gameplay, WS_EX_TRANSPARENT ensures the mouse can NEVER touch or activate it.
+    /// </summary>
+    private void MainWindow_Activated(object? sender, EventArgs e)
+    {
+        if (!_isInitialized || !_isLocked) return;
+        if ((DateTime.UtcNow - _lockedAtUtc).TotalMilliseconds < 400) return;
+
+        SetLockMode(false);
+    }
+
     private async Task InitializeWebViewAsync()
     {
         try
         {
             Directory.CreateDirectory(AppSettings.WebViewProfileFolder);
+
+            // Prevent Chromium from throttling video FPS when game holds foreground focus!
+            var options = new CoreWebView2EnvironmentOptions(
+                additionalBrowserArguments:
+                "--disable-background-timer-throttling " +
+                "--disable-renderer-backgrounding " +
+                "--disable-backgrounding-occluded-windows " +
+                "--enable-gpu-rasterization");
+
             var env = await CoreWebView2Environment.CreateAsync(
                 browserExecutableFolder: null,
-                userDataFolder: AppSettings.WebViewProfileFolder);
+                userDataFolder: AppSettings.WebViewProfileFolder,
+                options: options);
 
             await WebView.EnsureCoreWebView2Async(env);
 
@@ -142,7 +177,6 @@ public partial class MainWindow : Window
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.IsZoomControlEnabled = true;
 
-            // Keep popups inside the same overlay window so games never lose focus to Edge
             core.NewWindowRequested += (_, args) =>
             {
                 args.Handled = true;
@@ -156,6 +190,7 @@ public partial class MainWindow : Window
                 if (!string.IsNullOrWhiteSpace(currentUrl) && !currentUrl.StartsWith("about:", StringComparison.OrdinalIgnoreCase))
                 {
                     _settings.LastUrl = currentUrl;
+                    _settings.ScheduleSave();
                     if (!UrlTextBox.IsKeyboardFocusWithin)
                         UrlTextBox.Text = currentUrl;
                 }
@@ -168,7 +203,6 @@ public partial class MainWindow : Window
                     await ApplyCleanVideoScriptAsync();
             };
 
-            // Also re-apply whenever YouTube SPA changes history
             core.HistoryChanged += async (_, _) =>
             {
                 await ApplyCleanVideoScriptAsync();
@@ -190,10 +224,7 @@ public partial class MainWindow : Window
             await WebView.CoreWebView2.ExecuteScriptAsync(
                 YouTubeHelper.GetCleanModeScript(_settings.VideoOnlyMode));
         }
-        catch
-        {
-            // Ignore transient script errors during rapid navigation
-        }
+        catch { }
     }
 
     private void RegisterAllHotKeys()
@@ -241,49 +272,40 @@ public partial class MainWindow : Window
 
             switch (id)
             {
-                case HK_TOGGLE_VISIBILITY:
-                    ToggleVisibility();
-                    break;
-                case HK_TOGGLE_LOCK:
-                    SetLockMode(!_isLocked);
-                    break;
-                case HK_SNAP_TL:
-                    SnapToCorner(OverlayCorner.TopLeft, showToast: true);
-                    break;
-                case HK_SNAP_TR:
-                    SnapToCorner(OverlayCorner.TopRight, showToast: true);
-                    break;
-                case HK_SNAP_BL:
-                    SnapToCorner(OverlayCorner.BottomLeft, showToast: true);
-                    break;
-                case HK_SNAP_BR:
-                    SnapToCorner(OverlayCorner.BottomRight, showToast: true);
-                    break;
-                case HK_PLAY_PAUSE:
-                    _ = TogglePlayPauseAsync();
-                    break;
-                case HK_MUTE:
-                    _ = ToggleMuteAsync();
-                    break;
-                case HK_OPACITY_UP:
-                    AdjustOpacity(+0.10);
-                    break;
-                case HK_OPACITY_DOWN:
-                    AdjustOpacity(-0.10);
-                    break;
-                case HK_SEEK_BACK:
-                    _ = SeekVideoAsync(-10);
-                    break;
-                case HK_SEEK_FWD:
-                    _ = SeekVideoAsync(+10);
-                    break;
-                default:
-                    handled = false;
-                    break;
+                case HK_TOGGLE_VISIBILITY: ToggleVisibility(); break;
+                case HK_TOGGLE_LOCK: SetLockMode(!_isLocked); break;
+                case HK_SNAP_TL: SnapToCorner(OverlayCorner.TopLeft, showToast: true); break;
+                case HK_SNAP_TR: SnapToCorner(OverlayCorner.TopRight, showToast: true); break;
+                case HK_SNAP_BL: SnapToCorner(OverlayCorner.BottomLeft, showToast: true); break;
+                case HK_SNAP_BR: SnapToCorner(OverlayCorner.BottomRight, showToast: true); break;
+                case HK_PLAY_PAUSE: _ = TogglePlayPauseAsync(); break;
+                case HK_MUTE: _ = ToggleMuteAsync(); break;
+                case HK_OPACITY_UP: AdjustOpacity(+0.10); break;
+                case HK_OPACITY_DOWN: AdjustOpacity(-0.10); break;
+                case HK_SEEK_BACK: _ = SeekVideoAsync(-10); break;
+                case HK_SEEK_FWD: _ = SeekVideoAsync(+10); break;
+                default: handled = false; break;
             }
         }
 
         return IntPtr.Zero;
+    }
+
+    public void ShowAndUnlock()
+    {
+        if (!IsVisible)
+            Show();
+
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+
+        if (_isLocked)
+            SetLockMode(false);
+        else
+            NativeMethods.ApplyOverlayWindowStyles(_hwnd, false, _settings.Opacity);
+
+        Activate();
+        _trayManager?.UpdateState(true, false);
     }
 
     private void SetLockMode(bool locked)
@@ -292,12 +314,13 @@ public partial class MainWindow : Window
 
         if (locked)
         {
-            // Collapse all chrome so ONLY the pure video floats in the corner
-            SettingsPanel.Visibility = Visibility.Collapsed;
-            HelpPanel.Visibility = Visibility.Collapsed;
+            _lockedAtUtc = DateTime.UtcNow;
+            _settingsFlyout.Hide();
+
             TopBar.Visibility = Visibility.Collapsed;
             OuterBorder.BorderThickness = new Thickness(0);
             ResizeMode = ResizeMode.NoResize;
+            Title = "GamePiP — Kilitli (Açmak için tıkla)";
 
             _suppressSizeSave = true;
             Height = _settings.VideoHeight;
@@ -308,6 +331,7 @@ public partial class MainWindow : Window
             TopBar.Visibility = Visibility.Visible;
             OuterBorder.BorderThickness = new Thickness(1);
             ResizeMode = ResizeMode.CanResize;
+            Title = "GamePiP";
 
             _suppressSizeSave = true;
             Height = _settings.VideoHeight + TopBarHeight;
@@ -320,40 +344,29 @@ public partial class MainWindow : Window
         NativeMethods.ApplyOverlayWindowStyles(_hwnd, _isLocked, _settings.Opacity);
         _trayManager?.UpdateState(IsVisible, _isLocked);
 
-        ShowHudToast(_isLocked
-            ? "🔒 Kilitli — Tıklamalar oyuna geçer (Ctrl+Alt+L ile aç)"
-            : "🔓 Kilit Açıldı — Düzenleme modu");
+        ShowHudToast(
+            _isLocked
+                ? "Kilitli — Fare oyuna geçer (Açmak için: Görev Çubuğu / Tepsi veya Ctrl+Alt+L)"
+                : "Kilit Açıldı — Düzenleme modu",
+            durationMs: _isLocked ? 2800 : 1600);
     }
 
     private void ToggleVisibility()
     {
         if (IsVisible)
         {
+            _settingsFlyout.Hide();
             Hide();
             _trayManager?.UpdateState(false, _isLocked);
-            ShowHudToast("👁 GamePiP Gizlendi (Ctrl+Alt+H ile göster)");
+            ShowHudToast("GamePiP Gizlendi (Tepsi ikonu veya Ctrl+Alt+H ile aç)");
         }
         else
         {
             Show();
             NativeMethods.ApplyOverlayWindowStyles(_hwnd, _isLocked, _settings.Opacity);
             _trayManager?.UpdateState(true, _isLocked);
-            ShowHudToast("📺 GamePiP Gösteriliyor");
+            ShowHudToast("GamePiP Gösteriliyor", 1400);
         }
-    }
-
-    private void ShowAndUnlock()
-    {
-        if (!IsVisible)
-            Show();
-
-        if (_isLocked)
-            SetLockMode(false);
-        else
-            NativeMethods.ApplyOverlayWindowStyles(_hwnd, false, _settings.Opacity);
-
-        Activate();
-        _trayManager?.UpdateState(true, false);
     }
 
     private void SnapToCorner(OverlayCorner corner, bool showToast)
@@ -366,7 +379,6 @@ public partial class MainWindow : Window
 
         var bounds = screen.Bounds;
 
-        // Convert physical screen pixels to WPF DIPs accurately for high-DPI monitors
         double scaleX = 1.0;
         double scaleY = 1.0;
         var source = PresentationSource.FromVisual(this);
@@ -390,31 +402,31 @@ public partial class MainWindow : Window
             case OverlayCorner.TopLeft:
                 Left = screenLeft + margin;
                 Top = screenTop + margin;
-                if (showToast) ShowHudToast("↖ Sol Üst Köşe");
+                if (showToast) ShowHudToast("Sol Üst Köşe", 1300);
                 break;
 
             case OverlayCorner.TopRight:
                 Left = screenLeft + screenWidth - winW - margin;
                 Top = screenTop + margin;
-                if (showToast) ShowHudToast("↗ Sağ Üst Köşe");
+                if (showToast) ShowHudToast("Sağ Üst Köşe", 1300);
                 break;
 
             case OverlayCorner.BottomLeft:
                 Left = screenLeft + margin;
                 Top = screenTop + screenHeight - winH - margin;
-                if (showToast) ShowHudToast("↙ Sol Alt Köşe");
+                if (showToast) ShowHudToast("Sol Alt Köşe", 1300);
                 break;
 
             case OverlayCorner.BottomRight:
                 Left = screenLeft + screenWidth - winW - margin;
                 Top = screenTop + screenHeight - winH - margin;
-                if (showToast) ShowHudToast("↘ Sağ Alt Köşe");
+                if (showToast) ShowHudToast("Sağ Alt Köşe", 1300);
                 break;
         }
 
         _settings.Left = Left;
         _settings.Top = Top;
-        _settings.Save();
+        _settings.ScheduleSave();
     }
 
     private void ApplyVideoSizePreset(double videoWidth, double videoHeight)
@@ -424,41 +436,38 @@ public partial class MainWindow : Window
 
         _suppressSizeSave = true;
         Width = videoWidth;
-        Height = _isLocked ? videoHeight : videoHeight + GetChromeHeight();
+        Height = _isLocked ? videoHeight : videoHeight + TopBarHeight;
         _suppressSizeSave = false;
 
         if (_settings.Corner != OverlayCorner.Custom)
             SnapToCorner(_settings.Corner, showToast: false);
 
-        _settings.Save();
-        ShowHudToast($"📐 Boyut: {(int)videoWidth} × {(int)videoHeight}");
+        _settings.ScheduleSave();
+        ShowHudToast($"Boyut: {(int)videoWidth} × {(int)videoHeight}", 1300);
     }
 
-    private double GetChromeHeight()
+    private void SetOpacityLive(double value)
     {
-        double h = 0;
-        if (TopBar.Visibility == Visibility.Visible)
-            h += TopBarHeight;
-        if (SettingsPanel.Visibility == Visibility.Visible)
-            h += SettingsPanel.ActualHeight > 0 ? SettingsPanel.ActualHeight : (SettingsPanel.DesiredSize.Height > 0 ? SettingsPanel.DesiredSize.Height : 66);
-        if (HelpPanel.Visibility == Visibility.Visible)
-            h += HelpPanel.ActualHeight > 0 ? HelpPanel.ActualHeight : (HelpPanel.DesiredSize.Height > 0 ? HelpPanel.DesiredSize.Height : 120);
-        return h;
+        double clamped = Math.Clamp(value, 0.30, 1.0);
+        _settings.Opacity = clamped;
+        NativeMethods.UpdateOpacityFast(_hwnd, _isLocked, clamped);
+        _settings.ScheduleSave();
     }
 
     private void AdjustOpacity(double delta)
     {
         double next = Math.Clamp(Math.Round(_settings.Opacity + delta, 2), 0.30, 1.0);
-        _settings.Opacity = next;
+        SetOpacityLive(next);
+        _settingsFlyout.SyncState(next, _settings.VideoOnlyMode);
+        ShowHudToast($"Opaklık: {Math.Round(next * 100)}%", 1300);
+    }
 
-        _suppressOpacityChange = true;
-        OpacitySlider.Value = next;
-        OpacityValueText.Text = $"{Math.Round(next * 100)}%";
-        _suppressOpacityChange = false;
-
-        NativeMethods.ApplyOverlayWindowStyles(_hwnd, _isLocked, next);
-        _settings.Save();
-        ShowHudToast($"◐ Opaklık: {Math.Round(next * 100)}%");
+    private void SetVideoOnlyMode(bool enabled)
+    {
+        _settings.VideoOnlyMode = enabled;
+        _settings.ScheduleSave();
+        _ = ApplyCleanVideoScriptAsync();
+        ShowHudToast(enabled ? "Sadece Video Modu Açık" : "Normal YouTube Görünümü", 1400);
     }
 
     private async Task TogglePlayPauseAsync()
@@ -468,9 +477,9 @@ public partial class MainWindow : Window
         {
             var result = await WebView.CoreWebView2.ExecuteScriptAsync(YouTubeHelper.TogglePlayPauseScript);
             if (result.Contains("PLAYING", StringComparison.Ordinal))
-                ShowHudToast("▶ Oynatılıyor");
+                ShowHudToast("Oynatılıyor", 1200);
             else if (result.Contains("PAUSED", StringComparison.Ordinal))
-                ShowHudToast("⏸ Duraklatıldı");
+                ShowHudToast("Duraklatıldı", 1200);
         }
         catch { }
     }
@@ -482,9 +491,9 @@ public partial class MainWindow : Window
         {
             var result = await WebView.CoreWebView2.ExecuteScriptAsync(YouTubeHelper.ToggleMuteScript);
             if (result.Contains("MUTED", StringComparison.Ordinal))
-                ShowHudToast("🔇 Ses Kapatıldı");
+                ShowHudToast("Ses Kapatıldı", 1200);
             else if (result.Contains("UNMUTED", StringComparison.Ordinal))
-                ShowHudToast("🔊 Ses Açıldı");
+                ShowHudToast("Ses Açıldı", 1200);
         }
         catch { }
     }
@@ -495,14 +504,14 @@ public partial class MainWindow : Window
         try
         {
             await WebView.CoreWebView2.ExecuteScriptAsync(YouTubeHelper.SeekScript(seconds));
-            ShowHudToast(seconds > 0 ? $"⏩ +{seconds}sn" : $"⏪ {seconds}sn");
+            ShowHudToast(seconds > 0 ? $"+{seconds}sn" : $"{seconds}sn", 1100);
         }
         catch { }
     }
 
-    private void ShowHudToast(string message)
+    private void ShowHudToast(string message, int durationMs = 2000)
     {
-        _toastWindow.ShowToast(message, Left, Top, ActualWidth > 0 ? ActualWidth : Width);
+        _toastWindow.ShowToast(message, Left, Top, ActualWidth > 0 ? ActualWidth : Width, durationMs);
     }
 
     private void NavigateFromUrlBox()
@@ -510,7 +519,7 @@ public partial class MainWindow : Window
         if (WebView.CoreWebView2 == null) return;
         string url = YouTubeHelper.NormalizeInputToUrl(UrlTextBox.Text);
         _settings.LastUrl = url;
-        _settings.Save();
+        _settings.ScheduleSave();
         WebView.CoreWebView2.Navigate(url);
         Keyboard.ClearFocus();
     }
@@ -527,9 +536,9 @@ public partial class MainWindow : Window
     private void TopBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (_isLocked) return;
+
         if (e.ClickCount == 2)
         {
-            // Double-click top bar toggles between TopRight and TopLeft quickly!
             var nextCorner = _settings.Corner == OverlayCorner.TopRight
                 ? OverlayCorner.TopLeft
                 : OverlayCorner.TopRight;
@@ -541,11 +550,12 @@ public partial class MainWindow : Window
         {
             try
             {
+                _settingsFlyout.Hide();
                 DragMove();
                 _settings.Corner = OverlayCorner.Custom;
                 _settings.Left = Left;
                 _settings.Top = Top;
-                _settings.Save();
+                _settings.ScheduleSave();
             }
             catch { }
         }
@@ -578,76 +588,33 @@ public partial class MainWindow : Window
 
     private void SnapTopLeft_Click(object sender, RoutedEventArgs e) => SnapToCorner(OverlayCorner.TopLeft, showToast: true);
     private void SnapTopRight_Click(object sender, RoutedEventArgs e) => SnapToCorner(OverlayCorner.TopRight, showToast: true);
-    private void SnapBottomLeft_Click(object sender, RoutedEventArgs e) => SnapToCorner(OverlayCorner.BottomLeft, showToast: true);
-    private void SnapBottomRight_Click(object sender, RoutedEventArgs e) => SnapToCorner(OverlayCorner.BottomRight, showToast: true);
-
-    private void SizeSmall_Click(object sender, RoutedEventArgs e) => ApplyVideoSizePreset(320, 180);
-    private void SizeMedium_Click(object sender, RoutedEventArgs e) => ApplyVideoSizePreset(480, 270);
-    private void SizeLarge_Click(object sender, RoutedEventArgs e) => ApplyVideoSizePreset(640, 360);
 
     private void SettingsBtn_Click(object sender, RoutedEventArgs e)
     {
-        bool open = SettingsPanel.Visibility != Visibility.Visible;
-        SettingsPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        if (!open)
-            HelpPanel.Visibility = Visibility.Collapsed;
+        if (_settingsFlyout.IsVisible)
+        {
+            _settingsFlyout.Hide();
+            return;
+        }
 
-        AdjustHeightForPanels();
-    }
-
-    private void HelpBtn_Click(object sender, RoutedEventArgs e)
-    {
-        HelpPanel.Visibility = HelpPanel.Visibility == Visibility.Visible
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-
-        AdjustHeightForPanels();
-    }
-
-    private void AdjustHeightForPanels()
-    {
-        UpdateLayout();
-        _suppressSizeSave = true;
-        Height = _settings.VideoHeight + GetChromeHeight();
-        _suppressSizeSave = false;
-
-        if (_settings.Corner is OverlayCorner.BottomLeft or OverlayCorner.BottomRight)
-            SnapToCorner(_settings.Corner, showToast: false);
-    }
-
-    private void VideoOnlyCheckBox_Changed(object sender, RoutedEventArgs e)
-    {
-        if (!_isInitialized) return;
-        _settings.VideoOnlyMode = VideoOnlyCheckBox.IsChecked == true;
-        _settings.Save();
-        _ = ApplyCleanVideoScriptAsync();
-        ShowHudToast(_settings.VideoOnlyMode ? "🎬 Sadece Video Modu Açık" : "🌐 Normal YouTube Görünümü");
-    }
-
-    private void OpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (_suppressOpacityChange || !_isInitialized) return;
-        _settings.Opacity = Math.Clamp(e.NewValue, 0.30, 1.0);
-        OpacityValueText.Text = $"{Math.Round(_settings.Opacity * 100)}%";
-        NativeMethods.ApplyOverlayWindowStyles(_hwnd, _isLocked, _settings.Opacity);
-        _settings.Save();
+        _settingsFlyout.SyncState(_settings.Opacity, _settings.VideoOnlyMode);
+        _settingsFlyout.ShowNear(this);
     }
 
     private void LockBtn_Click(object sender, RoutedEventArgs e) => SetLockMode(true);
 
     private void HideBtn_Click(object sender, RoutedEventArgs e) => ToggleVisibility();
 
-    private void CloseBtn_Click(object sender, RoutedEventArgs e) => ForceClose();
+    private void CloseBtn_Click(object sender, RoutedEventArgs e) => Close();
 
     private void MainWindow_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (!_isInitialized || _suppressSizeSave || _isLocked) return;
 
-        double chromeH = GetChromeHeight();
-        double vidH = Math.Max(135, ActualHeight - chromeH);
+        double vidH = Math.Max(158, ActualHeight - TopBarHeight);
         _settings.VideoWidth = Math.Clamp(ActualWidth, 320, 1400);
-        _settings.VideoHeight = Math.Clamp(vidH, 135, 900);
-        _settings.Save();
+        _settings.VideoHeight = Math.Clamp(vidH, 158, 900);
+        _settings.ScheduleSave();
     }
 
     private void MainWindow_LocationChanged(object? sender, EventArgs e)
@@ -657,22 +624,9 @@ public partial class MainWindow : Window
         _settings.Top = Top;
     }
 
-    private void ForceClose()
-    {
-        _isReallyClosing = true;
-        Close();
-    }
-
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        // Save settings cleanly on close
-        _settings.Save();
-
-        if (!_isReallyClosing)
-        {
-            // Alt+F4 or taskbar close exits cleanly as well
-            _isReallyClosing = true;
-        }
+        _settings.SaveImmediate();
     }
 
     private void MainWindow_Closed(object? sender, EventArgs e)
@@ -681,6 +635,7 @@ public partial class MainWindow : Window
         UnregisterAllHotKeys();
         _hwndSource?.RemoveHook(WndProc);
         _trayManager?.Dispose();
+        _settingsFlyout.Close();
         _toastWindow.Close();
         WebView.Dispose();
     }

@@ -30,10 +30,10 @@ public sealed class TrayManager : IDisposable
         var playPauseItem = new ToolStripMenuItem("Oynat / Duraklat (Ctrl+Alt+Space)", null, (_, _) => onPlayPause());
 
         var cornerMenu = new ToolStripMenuItem("Köşe Seç");
-        cornerMenu.DropDownItems.Add("↖ Sol Üst (Ctrl+Alt+1)", null, (_, _) => onSnapCorner(OverlayCorner.TopLeft));
-        cornerMenu.DropDownItems.Add("↗ Sağ Üst (Ctrl+Alt+2)", null, (_, _) => onSnapCorner(OverlayCorner.TopRight));
-        cornerMenu.DropDownItems.Add("↙ Sol Alt (Ctrl+Alt+3)", null, (_, _) => onSnapCorner(OverlayCorner.BottomLeft));
-        cornerMenu.DropDownItems.Add("↘ Sağ Alt (Ctrl+Alt+4)", null, (_, _) => onSnapCorner(OverlayCorner.BottomRight));
+        cornerMenu.DropDownItems.Add("Sol Üst (Ctrl+Alt+1)", null, (_, _) => onSnapCorner(OverlayCorner.TopLeft));
+        cornerMenu.DropDownItems.Add("Sağ Üst (Ctrl+Alt+2)", null, (_, _) => onSnapCorner(OverlayCorner.TopRight));
+        cornerMenu.DropDownItems.Add("Sol Alt (Ctrl+Alt+3)", null, (_, _) => onSnapCorner(OverlayCorner.BottomLeft));
+        cornerMenu.DropDownItems.Add("Sağ Alt (Ctrl+Alt+4)", null, (_, _) => onSnapCorner(OverlayCorner.BottomRight));
 
         var sizeMenu = new ToolStripMenuItem("Boyut");
         sizeMenu.DropDownItems.Add("Küçük (320 × 180)", null, (_, _) => onSetSize(320, 180));
@@ -54,18 +54,26 @@ public sealed class TrayManager : IDisposable
         _notifyIcon = new NotifyIcon
         {
             Icon = _trayIcon,
-            Text = "GamePiP — Oyun İçi YouTube Overlay",
+            Text = "GamePiP — Kilidi açmak için tek tıkla",
             Visible = true,
             ContextMenuStrip = menu
         };
 
-        _notifyIcon.DoubleClick += (_, _) => onShowOrUnlock();
+        // Single left-click immediately shows & unlocks (zero guesswork if hotkeys are forgotten!)
+        _notifyIcon.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+                onShowOrUnlock();
+        };
     }
 
     public void UpdateState(bool isVisible, bool isLocked)
     {
         _visibilityMenuItem.Text = isVisible ? "Gizle (Ctrl+Alt+H)" : "Göster (Ctrl+Alt+H)";
-        _lockMenuItem.Text = isLocked ? "🔓 Kilidi Aç (Ctrl+Alt+L)" : "🔒 Kilitle / Tıklama Geçirgen (Ctrl+Alt+L)";
+        _lockMenuItem.Text = isLocked ? "Kilidi Aç (Ctrl+Alt+L)" : "Kilitle / Oyun Modu (Ctrl+Alt+L)";
+        _notifyIcon.Text = isLocked
+            ? "GamePiP (Kilitli) — Açmak için tek tıkla"
+            : "GamePiP — Oyun İçi YouTube Overlay";
     }
 
     public static Icon CreateAppIcon()
@@ -76,14 +84,12 @@ public sealed class TrayManager : IDisposable
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Color.Transparent);
 
-            // Rounded dark slate background
-            using var bgBrush = new SolidBrush(Color.FromArgb(255, 18, 22, 33));
-            using var borderPen = new Pen(Color.FromArgb(255, 225, 29, 72), 2f);
+            using var bgBrush = new SolidBrush(Color.FromArgb(255, 15, 19, 30));
+            using var borderPen = new Pen(Color.FromArgb(255, 225, 29, 72), 2.2f);
             using var path = RoundedRect(new Rectangle(2, 4, 28, 24), 6);
             g.FillPath(bgBrush, path);
             g.DrawPath(borderPen, path);
 
-            // Red play triangle
             using var playBrush = new SolidBrush(Color.FromArgb(255, 244, 63, 94));
             var triangle = new[]
             {

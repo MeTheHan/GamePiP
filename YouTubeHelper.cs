@@ -7,20 +7,15 @@ internal static class YouTubeHelper
 {
     private static readonly Regex VideoIdRegex = new(@"^[a-zA-Z0-9_-]{11}$", RegexOptions.Compiled);
 
-    /// <summary>
-    /// Normalizes user input (YouTube URL, youtu.be link, Shorts, bare video ID, search query, or any web URL).
-    /// </summary>
     public static string NormalizeInputToUrl(string input)
     {
         var trimmed = (input ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(trimmed))
             return "https://www.youtube.com";
 
-        // Bare 11-char YouTube Video ID
         if (VideoIdRegex.IsMatch(trimmed))
             return $"https://www.youtube.com/watch?v={trimmed}";
 
-        // Add https if user pasted domain without scheme
         if (!trimmed.Contains("://", StringComparison.Ordinal))
         {
             if (trimmed.Contains('.') && !trimmed.Contains(' '))
@@ -32,7 +27,6 @@ internal static class YouTubeHelper
         if (Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) &&
             (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
         {
-            // Convert youtu.be/ID into standard youtube.com/watch?v=ID so our clean video mode & login work consistently
             if (uri.Host.Equals("youtu.be", StringComparison.OrdinalIgnoreCase))
             {
                 var id = uri.AbsolutePath.Trim('/');
@@ -52,8 +46,7 @@ internal static class YouTubeHelper
     }
 
     /// <summary>
-    /// Script injected on every YouTube document to toggle pure full-viewport video mode on /watch and /live pages
-    /// while leaving YouTube homepage and search completely browsable.
+    /// Event-driven Pure Video Mode injector (zero setInterval polling overhead while gaming).
     /// </summary>
     public static string GetCleanModeScript(bool enabled)
     {
@@ -73,14 +66,17 @@ internal static class YouTubeHelper
             }
 
             function isWatchPage() {
-                const host = location.hostname;
-                if (!host.includes('youtube.com')) return false;
+                if (!location.hostname.includes('youtube.com')) return false;
                 return location.pathname === '/watch' || location.pathname.startsWith('/live/');
             }
 
             function applyGamePipLayout() {
                 const style = ensureStyleTag();
-                if (window.__gamePipVideoOnly && isWatchPage()) {
+                const shouldClean = window.__gamePipVideoOnly && isWatchPage();
+                if (style.dataset.mode === (shouldClean ? 'clean' : 'normal')) return;
+                style.dataset.mode = shouldClean ? 'clean' : 'normal';
+
+                if (shouldClean) {
                     style.textContent = `
                         html, body {
                             overflow: hidden !important;
@@ -154,28 +150,17 @@ internal static class YouTubeHelper
                     `;
                 }
 
-                // Trigger YouTube player resize recalculation
-                window.dispatchEvent(new Event('resize'));
+                requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
             }
 
             if (!window.__gamePipHooked) {
                 window.__gamePipHooked = true;
-                window.addEventListener('yt-navigate-finish', () => {
-                    applyGamePipLayout();
-                    setTimeout(applyGamePipLayout, 350);
-                });
-                let lastHref = location.href;
-                setInterval(() => {
-                    if (location.href !== lastHref) {
-                        lastHref = location.href;
-                        applyGamePipLayout();
-                        setTimeout(applyGamePipLayout, 350);
-                    }
-                }, 500);
+                window.addEventListener('yt-navigate-finish', applyGamePipLayout);
+                window.addEventListener('yt-page-data-updated', applyGamePipLayout);
+                window.addEventListener('popstate', applyGamePipLayout);
             }
 
             applyGamePipLayout();
-            setTimeout(applyGamePipLayout, 400);
         })();
         """;
     }

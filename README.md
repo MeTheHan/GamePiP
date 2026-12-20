@@ -57,7 +57,7 @@ Standard browser Picture-in-Picture breaks down the moment you launch a game lik
 
 | Capability | **GamePiP** | Browser PiP (Chrome / Edge) | DirectX / DLL Injectors | Electron Overlay Apps |
 | :--- | :---: | :---: | :---: | :---: |
-| **Stays on top of Borderless Fullscreen games** | **Yes** (750ms TopMost watchdog) | Unreliable / drops behind | Yes | Partial |
+| **Stays on top of Borderless Fullscreen games** | **Yes** (1.5s lightweight TopMost watchdog) | Unreliable / drops behind | Yes | Partial |
 | **True Click-Through (Zero Focus Steal)** | **Yes** (`WS_EX_TRANSPARENT`) | No (steals game focus) | Yes | Limited |
 | **100% Anti-Cheat Safe (EAC / Fortnite / RL)** | **Yes** (Zero DLL injection) | Yes | **Ban risk** | Yes |
 | **Pure Video Mode (No Embed Restrictions)** | **Yes** (Real YouTube + CSS lock) | Partial | N/A | Often blocked by embeds |
@@ -71,8 +71,8 @@ Standard browser Picture-in-Picture breaks down the moment you launch a game lik
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>🔒 Click-Through Lock &amp; Focus Protection</h3>
-      Press <code>Ctrl+Alt+L</code> to collapse the entire top bar and border to <code>0px</code>, applying Win32 <code>WS_EX_TRANSPARENT</code> + <code>WS_EX_NOACTIVATE</code>. Mouse clicks pass straight through the video into your game without ever dropping focus.
+      <h3>🔒 Mouse-Proof Lock &amp; Never-Stuck Unlock</h3>
+      Locking collapses all chrome to <code>0px</code> and enables Win32 <code>WS_EX_TRANSPARENT</code> so mouse movement and clicks pass 100% straight to your game. Forgot the hotkey? Just <b>click GamePiP on the Taskbar</b>, <b>single-click the Tray icon</b>, or re-open <code>GamePiP.exe</code> to unlock instantly.
     </td>
     <td width="50%" valign="top">
       <h3>🎬 Pure Video Mode (100% Video Compatibility)</h3>
@@ -85,8 +85,8 @@ Standard browser Picture-in-Picture breaks down the moment you launch a game lik
       Jump instantly between <b>Top-Left</b>, <b>Top-Right</b>, <b>Bottom-Left</b>, and <b>Bottom-Right</b> on any DPI-scaled monitor with <code>Ctrl+Alt+1–4</code>, double-click the top bar to flip top corners, or choose 16:9 presets (<code>320×180</code>, <code>480×270</code>, <code>640×360</code>) and live <code>30%–100%</code> opacity.
     </td>
     <td width="50%" valign="top">
-      <h3>⚡ Zero-Interference HUD &amp; System Tray</h3>
-      A dedicated non-activating <code>ToastWindow</code> gives instant confirmation when you lock, snap corners, pause, mute, or adjust opacity from inside your game. Double-click the Windows system tray icon anytime to restore and unlock immediately.
+      <h3>⚡ Silky-Smooth 60fps Gaming Architecture</h3>
+      Bypasses DWM layered-surface overhead at 100% opacity, passes Chromium anti-throttling flags so video stays 60fps while your game has focus, uses a floating <code>SettingsFlyoutWindow</code> (zero WebView2 resize stutter), and debounces all settings writes off the UI thread.
     </td>
   </tr>
 </table>
@@ -103,16 +103,16 @@ flowchart TD
     Controls["TopBar UI + TrayManager (NotifyIcon)"] --> Coordinator
 
     Coordinator --> Win32["NativeMethods (Win32 User32 / DWM)"]
-    Win32 --> Styles["WS_EX_TOPMOST + WS_EX_TRANSPARENT + WS_EX_NOACTIVATE"]
-    Win32 --> Alpha["SetLayeredWindowAttributes (LWA_ALPHA 30%-100%)"]
-    Win32 --> Watchdog["750ms TopMost Watchdog (SWP_NOACTIVATE)"]
+    Win32 --> Styles["WS_EX_TOPMOST + WS_EX_TRANSPARENT (Mouse-Proof Lock)"]
+    Win32 --> Alpha["Conditional LWA_ALPHA (Zero Overhead at 100%)"]
+    Win32 --> Watchdog["1.5s TopMost Watchdog (SWP_NOACTIVATE + SWP_NOSENDCHANGING)"]
 
-    Coordinator --> WV2["Edge WebView2 (Persistent Local Profile)"]
-    WV2 --> YTHelper["YouTubeHelper (URL Normalizer + Pure-Video CSS/JS)"]
+    Coordinator --> WV2["Edge WebView2 (GPU Anti-Throttling Flags)"]
+    WV2 --> YTHelper["YouTubeHelper (Event-Driven Pure-Video CSS/JS)"]
     WV2 --> MediaCtrl["In-Game JS Media Control (Play / Mute / Seek)"]
 
-    Coordinator --> Toast["ToastWindow (Independent Click-Through HUD)"]
-    Coordinator --> Settings["AppSettings (LocalAppData JSON)"]
+    Coordinator --> Flyout["SettingsFlyoutWindow + Animated ToastWindow"]
+    Coordinator --> Settings["AppSettings (Debounced Async LocalAppData JSON)"]
 ```
 
 ---
@@ -162,7 +162,7 @@ All shortcuts are registered globally via Win32 `RegisterHotKey` (`MOD_CONTROL |
 - **The video doesn't appear on top of my game.**
   Open your game's Video / Display settings and switch Display Mode from *Fullscreen* to **Windowed Fullscreen** (or **Borderless**).
 - **I locked the overlay and forgot the shortcut to unlock it.**
-  Double-click the **GamePiP icon** in the Windows system tray (bottom-right taskbar) — it immediately restores and unlocks the window. You can also right-click the tray icon for all controls.
+  You never need to memorize hotkeys: simply **click GamePiP on the Windows Taskbar**, **single-click the GamePiP tray icon**, or **open `GamePiP.exe` again** — any of those immediately restores and unlocks the controls!
 - **Where are my YouTube login cookies and settings stored?**
   Everything stays 100% local on your machine under `%LocalAppData%\GamePiP\` (`settings.json` and `WebView2Profile`). GamePiP collects zero telemetry and makes no external network calls outside the pages you open in WebView2.
 - **Can I open Twitch, Kick, or another site instead of YouTube?**
