@@ -28,6 +28,9 @@ public sealed class SettingsFlyoutWindow : Window
     private readonly StackPanel _accountPage;
 
     // Labels updated dynamically on live EN/TR language switch
+    private readonly TextBlock _lblLockKeyLabel;
+    private readonly TextBlock _lblLockKeyBadge;
+    private readonly System.Windows.Controls.Button _changeLockKeyBtn;
     private readonly TextBlock _lblCornerSection;
     private readonly TextBlock _lblSizeSection;
     private readonly TextBlock _lblMarginSection;
@@ -38,7 +41,9 @@ public sealed class SettingsFlyoutWindow : Window
     private readonly System.Windows.Controls.Button _signInBtn;
     private readonly TextBlock _lblUnlockNote;
     private readonly TextBlock _lblHotkeysSection;
+    private readonly TextBlock _hkLockKeyPillText;
     private readonly List<(TextBlock desc, string key)> _hotkeyDescLabels = new();
+    private string _currentLockKeyText = "Ctrl + Alt + L";
 
     private readonly Dictionary<OverlayCorner, System.Windows.Controls.Button> _cornerButtons = new();
     private readonly Dictionary<int, System.Windows.Controls.Button> _sizeButtons = new();
@@ -69,6 +74,7 @@ public sealed class SettingsFlyoutWindow : Window
         Action<bool> onAnimationsChanged,
         Action<bool> onStartupChanged,
         Action<string> onLanguageChanged,
+        Action onChangeLockHotkey,
         Action onOpenSignIn)
     {
         Owner = owner;
@@ -132,6 +138,70 @@ public sealed class SettingsFlyoutWindow : Window
 
         // ==================== PAGE 1: GENERAL SETTINGS ====================
         _generalPage = new StackPanel();
+
+        // Custom Lock Hotkey Quick Card
+        var lockKeyCard = new Border
+        {
+            Background = BrushFromHex("#171D2E"),
+            BorderBrush = BrushFromHex("#2E3852"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(9, 7, 9, 7),
+            Margin = new Thickness(0, 0, 0, 10)
+        };
+        var lockKeyGrid = new Grid();
+        lockKeyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        lockKeyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        lockKeyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        _lblLockKeyLabel = new TextBlock
+        {
+            Text = Loc.T("settings.lockkey.label"),
+            Foreground = BrushFromHex("#CBD5E1"),
+            FontFamily = new System.Windows.Media.FontFamily("Segoe UI Semibold"),
+            FontSize = 11.5,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        lockKeyGrid.Children.Add(_lblLockKeyLabel);
+
+        _lblLockKeyBadge = new TextBlock
+        {
+            Text = _currentLockKeyText,
+            Foreground = BrushFromHex("#FB7185"),
+            FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+            FontSize = 11.5,
+            FontWeight = FontWeights.Bold
+        };
+        var badgeBorder = new Border
+        {
+            Background = BrushFromHex("#0D111A"),
+            BorderBrush = BrushFromHex("#E11D48"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(7, 2, 7, 2),
+            Margin = new Thickness(0, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = _lblLockKeyBadge
+        };
+        Grid.SetColumn(badgeBorder, 1);
+        lockKeyGrid.Children.Add(badgeBorder);
+
+        _changeLockKeyBtn = new System.Windows.Controls.Button
+        {
+            Content = Loc.T("settings.lockkey.change"),
+            Height = 24,
+            Padding = new Thickness(8, 1, 8, 1),
+            Style = (Style)System.Windows.Application.Current.FindResource("HudPillButton")
+        };
+        _changeLockKeyBtn.Click += (_, _) =>
+        {
+            CloseFlyout();
+            onChangeLockHotkey();
+        };
+        Grid.SetColumn(_changeLockKeyBtn, 2);
+        lockKeyGrid.Children.Add(_changeLockKeyBtn);
+        lockKeyCard.Child = lockKeyGrid;
+        _generalPage.Children.Add(lockKeyCard);
 
         _lblCornerSection = MakeSectionLabel(Loc.T("settings.section.corner"));
         _generalPage.Children.Add(_lblCornerSection);
@@ -273,12 +343,12 @@ public sealed class SettingsFlyoutWindow : Window
             FontSize = 11,
             TextWrapping = TextWrapping.Wrap,
             LineHeight = 16,
-            Text = Loc.T("settings.unlock.note")
+            Text = Loc.T("settings.unlock.note").Replace("{key}", _currentLockKeyText)
         };
         _accountPage.Children.Add(new Border
         {
             Background = BrushFromHex("#141B29"),
-            BorderBrush = BrushFromHex("#22C55E"),
+            BorderBrush = BrushFromHex("#E11D48"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(10, 8, 10, 8),
@@ -289,7 +359,9 @@ public sealed class SettingsFlyoutWindow : Window
         _lblHotkeysSection = MakeSectionLabel(Loc.T("settings.section.hotkeys"));
         _accountPage.Children.Add(_lblHotkeysSection);
         var hkStack = new StackPanel();
-        hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + L", "hk.lock"));
+        var (lockRow, lockKeyPill) = MakeDynamicHotkeyRow(_currentLockKeyText, "hk.lock");
+        _hkLockKeyPillText = lockKeyPill;
+        hkStack.Children.Add(lockRow);
         hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + H", "hk.hide"));
         hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + 1 / 2 / 3 / 4", "hk.corners"));
         hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + Space", "hk.play"));
@@ -329,6 +401,11 @@ public sealed class SettingsFlyoutWindow : Window
         _tabAccountBtn.Content = Loc.T("settings.tab.account");
         _closeBtn.ToolTip = Loc.T("settings.close.tip");
 
+        _lblLockKeyLabel.Text = Loc.T("settings.lockkey.label");
+        _changeLockKeyBtn.Content = Loc.T("settings.lockkey.change");
+        _lblLockKeyBadge.Text = _currentLockKeyText;
+        _hkLockKeyPillText.Text = _currentLockKeyText;
+
         _lblCornerSection.Text = Loc.T("settings.section.corner");
         _cornerButtons[OverlayCorner.TopLeft].Content = Loc.T("settings.corner.tl");
         _cornerButtons[OverlayCorner.TopRight].Content = Loc.T("settings.corner.tr");
@@ -353,7 +430,7 @@ public sealed class SettingsFlyoutWindow : Window
         _lblSignInTitle.Text = Loc.T("settings.signin.title");
         _lblSignInDesc.Text = Loc.T("settings.signin.desc");
         _signInBtn.Content = Loc.T("settings.signin.btn");
-        _lblUnlockNote.Text = Loc.T("settings.unlock.note");
+        _lblUnlockNote.Text = Loc.T("settings.unlock.note").Replace("{key}", _currentLockKeyText);
         _lblHotkeysSection.Text = Loc.T("settings.section.hotkeys");
 
         foreach (var (desc, key) in _hotkeyDescLabels)
@@ -378,6 +455,11 @@ public sealed class SettingsFlyoutWindow : Window
     public void SyncState(AppSettings settings)
     {
         _suppressEvents = true;
+
+        _currentLockKeyText = settings.GetLockHotkey().ToDisplayString();
+        _lblLockKeyBadge.Text = _currentLockKeyText;
+        _hkLockKeyPillText.Text = _currentLockKeyText;
+        _lblUnlockNote.Text = Loc.T("settings.unlock.note").Replace("{key}", _currentLockKeyText);
 
         _opacitySlider.Value = Math.Clamp(settings.Opacity, 0.30, 1.0);
         _opacityText.Text = $"{Math.Round(_opacitySlider.Value * 100)}%";
@@ -618,6 +700,46 @@ public sealed class SettingsFlyoutWindow : Window
         cb.Checked += (_, _) => { if (!_suppressEvents) onChanged(true); };
         cb.Unchecked += (_, _) => { if (!_suppressEvents) onChanged(false); };
         return cb;
+    }
+
+    private (Grid row, TextBlock keyText) MakeDynamicHotkeyRow(string keys, string descKey)
+    {
+        var g = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(132) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var keyTb = new TextBlock
+        {
+            Text = keys,
+            Foreground = BrushFromHex("#FB7185"),
+            FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+            FontSize = 10.5,
+            FontWeight = FontWeights.SemiBold
+        };
+        var pill = new Border
+        {
+            Background = BrushFromHex("#1A2030"),
+            BorderBrush = BrushFromHex("#E11D48"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(6, 2, 6, 2),
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+            Child = keyTb
+        };
+        g.Children.Add(pill);
+
+        var text = new TextBlock
+        {
+            Text = Loc.T(descKey),
+            Foreground = BrushFromHex("#CBD5E1"),
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        _hotkeyDescLabels.Add((text, descKey));
+        Grid.SetColumn(text, 1);
+        g.Children.Add(text);
+        return (g, keyTb);
     }
 
     private Grid MakeHotkeyRow(string keys, string descKey)

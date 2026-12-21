@@ -11,6 +11,7 @@ public sealed class TrayManager : IDisposable
     private readonly Icon _trayIcon;
     private readonly ToolStripMenuItem _visibilityMenuItem;
     private readonly ToolStripMenuItem _lockMenuItem;
+    private readonly ToolStripMenuItem _changeKeyItem;
     private readonly ToolStripMenuItem _playPauseItem;
     private readonly ToolStripMenuItem _cornerMenu;
     private readonly ToolStripMenuItem _tlItem;
@@ -25,11 +26,12 @@ public sealed class TrayManager : IDisposable
 
     private bool _lastVisible = true;
     private bool _lastLocked;
+    private string _lockKeyDisplay = "Ctrl + Alt + L";
 
     public TrayManager(
-        Action onShowOrUnlock,
         Action onToggleVisibility,
         Action onToggleLock,
+        Action onChangeLockHotkey,
         Action<OverlayCorner> onSnapCorner,
         Action<double, double> onSetSize,
         Action onPlayPause,
@@ -41,6 +43,7 @@ public sealed class TrayManager : IDisposable
 
         _visibilityMenuItem = new ToolStripMenuItem("", null, (_, _) => onToggleVisibility());
         _lockMenuItem = new ToolStripMenuItem("", null, (_, _) => onToggleLock());
+        _changeKeyItem = new ToolStripMenuItem("", null, (_, _) => onChangeLockHotkey());
         _playPauseItem = new ToolStripMenuItem("", null, (_, _) => onPlayPause());
 
         _cornerMenu = new ToolStripMenuItem("");
@@ -60,6 +63,7 @@ public sealed class TrayManager : IDisposable
 
         menu.Items.Add(_visibilityMenuItem);
         menu.Items.Add(_lockMenuItem);
+        menu.Items.Add(_changeKeyItem);
         menu.Items.Add(_playPauseItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_cornerMenu);
@@ -74,17 +78,18 @@ public sealed class TrayManager : IDisposable
             ContextMenuStrip = menu
         };
 
-        _notifyIcon.MouseClick += (_, e) =>
-        {
-            if (e.Button == MouseButtons.Left)
-                onShowOrUnlock();
-        };
-
         ApplyLanguage();
+    }
+
+    public void SetLockHotkeyText(string keyDisplay)
+    {
+        _lockKeyDisplay = keyDisplay;
+        UpdateState(_lastVisible, _lastLocked);
     }
 
     public void ApplyLanguage()
     {
+        _changeKeyItem.Text = Loc.T("tray.changekey");
         _playPauseItem.Text = Loc.T("tray.playpause");
         _cornerMenu.Text = Loc.T("tray.corners");
         _tlItem.Text = Loc.T("tray.corner.tl");
@@ -104,8 +109,12 @@ public sealed class TrayManager : IDisposable
         _lastVisible = isVisible;
         _lastLocked = isLocked;
         _visibilityMenuItem.Text = isVisible ? Loc.T("tray.hide") : Loc.T("tray.show");
-        _lockMenuItem.Text = isLocked ? Loc.T("tray.unlock") : Loc.T("tray.lock");
-        _notifyIcon.Text = isLocked ? Loc.T("tray.tooltip.locked") : Loc.T("tray.tooltip.unlocked");
+        _lockMenuItem.Text = (isLocked ? Loc.T("tray.unlock") : Loc.T("tray.lock")).Replace("{key}", _lockKeyDisplay);
+
+        string tip = (isLocked ? Loc.T("tray.tooltip.locked") : Loc.T("tray.tooltip.unlocked"))
+            .Replace("{key}", _lockKeyDisplay);
+        // NotifyIcon.Text max length is 63 chars in WinForms
+        _notifyIcon.Text = tip.Length > 63 ? tip[..63] : tip;
     }
 
     public static Icon CreateAppIcon()

@@ -46,7 +46,7 @@
   <img src="./assets/demo.gif" alt="GamePiP Live Workflow Demo" width="100%" />
 </div>
 
-> Sign in effortlessly via the spacious Google/YouTube window or expand into Browse Mode to pick a video, lock into **0px-chrome click-through mode** (`Ctrl + Alt + L`), glide smoothly between corners (`Ctrl + Alt + 1–4`), and unlock anytime with a single Taskbar or Tray click — no hotkey memorization required.
+> Sign in effortlessly via the spacious Google/YouTube window or expand into Browse Mode to pick a video, pick **your own custom Hard-Lock hotkey** (e.g., `F8`, `F9`, or `Alt+L`), lock the overlay so the mouse can **never** touch or steal focus, and glide smoothly between corners mid-match.
 
 ---
 
@@ -60,7 +60,7 @@ Standard browser Picture-in-Picture breaks down the moment you launch a game lik
 | :--- | :---: | :---: | :---: | :---: |
 | **Stays on top of Borderless Fullscreen games** | **Yes** (1.5s lightweight TopMost watchdog) | Unreliable / drops behind | Yes | Partial |
 | **Mouse-Proof Click-Through (Zero Focus Steal)** | **Yes** (`WS_EX_TRANSPARENT`) | No (steals game focus) | Yes | Limited |
-| **Never-Stuck Unlock (No Hotkey Needed)** | **Yes** (Taskbar / Tray / Re-open / Hotkey) | N/A | Hotkey only | Hotkey only |
+| **User-Chosen Hard-Lock Hotkey** | **Yes** (Prompted on first lock — e.g. `F8`/`F9`) | N/A | Fixed hotkey | Fixed hotkey |
 | **100% Anti-Cheat Safe (EAC / Fortnite / RL)** | **Yes** (Zero DLL injection) | Yes | **Ban risk** | Yes |
 | **Easy Google Sign-In &amp; Pure Video Mode** | **Yes** (`SignInWindow` + Auto-Skip Ads) | Partial | N/A | Often blocked by embeds |
 | **In-Game Global Hotkeys &amp; Live EN/TR UI** | **Yes** (12 Win32 hotkeys + `EN`/`TR`) | No | Varies | Partial |
@@ -73,8 +73,8 @@ Standard browser Picture-in-Picture breaks down the moment you launch a game lik
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>🔒 Mouse-Proof Lock &amp; Never-Stuck Unlock</h3>
-      Locking collapses all chrome to <code>0px</code> and enables Win32 <code>WS_EX_TRANSPARENT</code> so mouse movement and clicks pass 100% straight to your game. Forgot the hotkey? Just <b>click GamePiP on the Windows Taskbar</b>, <b>single-click the Tray icon</b>, or re-open <code>GamePiP.exe</code> (IPC wake-unlock) to unlock instantly.
+      <h3>🔒 True Hard Lock &amp; User-Chosen Unlock Key</h3>
+      On your first lock, GamePiP asks you to record <b>your own shortcut</b> (like <code>F8</code>, <code>F9</code>, or <code>Alt+L</code>). While locked, <code>WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW</code> plus <code>WM_NCHITTEST</code>/<code>WM_MOUSEACTIVATE</code> blocking makes it <b>100% impossible</b> for your mouse to touch, hover, or steal focus — only your chosen key unlocks it!
     </td>
     <td width="50%" valign="top">
       <h3>🎬 1-Click Google Sign-In, Browse Mode &amp; Auto-Skip Ads</h3>
@@ -105,7 +105,7 @@ flowchart TD
     Controls["TopBar UI + TrayManager (Single-Click Unlock)"] --> Coordinator
 
     Coordinator --> Win32["NativeMethods (Win32 User32 / DWM)"]
-    Win32 --> Styles["WS_EX_TOPMOST + WS_EX_TRANSPARENT (Mouse-Proof Lock)"]
+    Win32 --> Styles["WS_EX_TOPMOST + WS_EX_TRANSPARENT + WS_EX_NOACTIVATE + WS_EX_TOOLWINDOW"]
     Win32 --> Alpha["Conditional LWA_ALPHA (Zero Overhead at 100%)"]
     Win32 --> Watchdog["1.5s TopMost Watchdog (SWP_NOACTIVATE + SWP_NOSENDCHANGING)"]
 
@@ -132,7 +132,7 @@ All shortcuts are registered globally via Win32 `RegisterHotKey` (`MOD_CONTROL |
 
 | Shortcut | Action |
 | :--- | :--- |
-| `Ctrl + Alt + L` | Toggle **Click-Through Lock** (hides top bar & passes clicks to game) |
+| **Your Custom Key** (prompted on first lock, e.g. `F8` / `F9`) | Toggle **Hard Lock** (mouse completely disabled, hides chrome & Taskbar) |
 | `Ctrl + Alt + H` | **Hide / Show** overlay window |
 | `Ctrl + Alt + 1` | Glide to **Top-Left** corner |
 | `Ctrl + Alt + 2` | Glide to **Top-Right** corner |
@@ -168,8 +168,8 @@ All shortcuts are registered globally via Win32 `RegisterHotKey` (`MOD_CONTROL |
   Open your game's Video / Display settings and switch Display Mode from *Fullscreen* to **Windowed Fullscreen** (or **Borderless**).
 - **How do I sign in to my YouTube / Google account?**
   Click the **Account icon** in the top bar (or simply click YouTube's own *Sign in* button inside the player). GamePiP automatically opens a spacious `960×700` desktop login window sharing the exact same cookie profile and refreshes your overlay the moment login completes.
-- **I locked the overlay and forgot the shortcut to unlock it.**
-  You never need to memorize hotkeys: simply **click GamePiP on the Windows Taskbar**, **single-click the GamePiP tray icon**, or **open `GamePiP.exe` again** — any of those immediately restores and unlocks the controls!
+- **How do I unlock or change my Lock Hotkey?**
+  When you lock for the first time, GamePiP asks you to pick **your own key** (like `F8`, `F9`, or `Alt+L`). Press that key anytime to unlock. You can change it anytime in **Settings → Lock / Unlock Key → Change** (or right-click the System Tray icon).
 - **How do I switch between English and Turkish?**
   Open **Settings** (sliders icon) and click **`EN`** or **`TR`** in the top-right header. Every tooltip, panel, tray item, and toast updates live without restarting.
 - **Where are my YouTube login cookies and settings stored?**

@@ -24,10 +24,16 @@ internal static class NativeMethods
     public const uint SWP_FRAMECHANGED = 0x0020;
     public const uint SWP_NOSENDCHANGING = 0x0400;
 
+    public const int WM_MOUSEACTIVATE = 0x0021;
+    public const int WM_NCHITTEST = 0x0084;
     public const int WM_HOTKEY = 0x0312;
+
+    public const int MA_NOACTIVATEANDEAT = 4;
+    public const int HTTRANSPARENT = -1;
 
     public const uint MOD_ALT = 0x0001;
     public const uint MOD_CONTROL = 0x0002;
+    public const uint MOD_SHIFT = 0x0004;
     public const uint MOD_NOREPEAT = 0x4000;
 
     public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
@@ -93,14 +99,17 @@ internal static class NativeMethods
         long exStyle = GetExStyle(hwnd);
         long newStyle = exStyle | WS_EX_TOPMOST;
 
-        // Keep Taskbar button visible so user can never get stuck in Lock mode
-        newStyle &= ~WS_EX_TOOLWINDOW;
-        newStyle &= ~WS_EX_NOACTIVATE;
-
         if (clickThrough)
-            newStyle |= WS_EX_TRANSPARENT;
+        {
+            // HARD LOCK: completely untouchable by mouse, never activates, hidden from Alt+Tab & Taskbar!
+            newStyle |= WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+        }
         else
+        {
             newStyle &= ~WS_EX_TRANSPARENT;
+            newStyle &= ~WS_EX_NOACTIVATE;
+            newStyle &= ~WS_EX_TOOLWINDOW;
+        }
 
         if (needsLayered)
             newStyle |= WS_EX_LAYERED;

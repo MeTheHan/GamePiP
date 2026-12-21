@@ -9,7 +9,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>GamePiP</AssemblyName>
     <RootNamespace>GamePiP</RootNamespace>
-    <Version>2.1.0</Version>
+    <Version>2.2.0</Version>
     <Authors>MeTheHan</Authors>
     <Description>Lightweight Always-On-Top Click-Through YouTube Overlay for Windows Gaming</Description>
     <ApplicationIcon>assets\app.ico</ApplicationIcon>

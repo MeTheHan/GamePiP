@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     private const int HK_OPACITY_DOWN = 9010;
     private const int HK_SEEK_BACK = 9011;
     private const int HK_SEEK_FWD = 9012;
+    private const int HK_TEST_PROBE = 9099;
 
     private readonly AppSettings _settings;
     private readonly DispatcherTimer _topMostTimer;
@@ -41,10 +42,9 @@ public partial class MainWindow : Window
     private HwndSource? _hwndSource;
     private bool _isLocked;
     private bool _isExpandedBrowse;
-    private bool _isSignInOpen;
+    private bool _isModalOpen;
     private bool _isInitialized;
     private bool _suppressSizeSave;
-    private DateTime _lockedAtUtc = DateTime.MinValue;
 
     public MainWindow()
     {
@@ -57,7 +57,6 @@ public partial class MainWindow : Window
         _toastWindow = new ToastWindow();
         _animator = new WindowAnimator(this);
 
-        // Crisp Taskbar icon
         try
         {
             using var icon = TrayManager.CreateAppIcon();
@@ -86,7 +85,7 @@ public partial class MainWindow : Window
         {
             if (IsVisible &&
                 _hwnd != IntPtr.Zero &&
-                !_isSignInOpen &&
+                !_isModalOpen &&
                 !_animator.IsAnimating &&
                 (_settingsFlyout == null || !_settingsFlyout.IsVisible))
             {
@@ -96,13 +95,14 @@ public partial class MainWindow : Window
 
         SourceInitialized += MainWindow_SourceInitialized;
         Loaded += MainWindow_Loaded;
-        Activated += MainWindow_Activated;
         SizeChanged += MainWindow_SizeChanged;
         LocationChanged += MainWindow_LocationChanged;
         Closing += MainWindow_Closing;
         Closed += MainWindow_Closed;
         UrlTextBox.TextChanged += (_, _) => UpdateUrlPlaceholder();
     }
+
+    private string LockKeyText => _settings.GetLockHotkey().ToDisplayString();
 
     private void ApplyLanguage()
     {
@@ -117,13 +117,15 @@ public partial class MainWindow : Window
         TopLeftBtn.ToolTip = Loc.T("topbar.tl.tip");
         TopRightBtn.ToolTip = Loc.T("topbar.tr.tip");
         SettingsBtn.ToolTip = Loc.T("topbar.settings.tip");
-        LockBtn.ToolTip = Loc.T("topbar.lock.tip");
+        LockBtn.ToolTip = Loc.T("topbar.lock.tip").Replace("{key}", LockKeyText);
         HideBtn.ToolTip = Loc.T("topbar.hide.tip");
         CloseBtn.ToolTip = Loc.T("topbar.close.tip");
         if (LoadingText.Visibility == Visibility.Visible)
             LoadingText.Text = Loc.T("loading.youtube");
 
+        _settingsFlyout?.SyncState(_settings);
         _settingsFlyout?.ApplyLanguage();
+        _trayManager?.SetLockHotkeyText(LockKeyText);
         _trayManager?.ApplyLanguage();
     }
 
@@ -185,6 +187,7 @@ public partial class MainWindow : Window
                 ShowHudToast(enabled ? Loc.T("toast.startup.on") : Loc.T("toast.startup.off"), 1400);
             },
             onLanguageChanged: ChangeLanguage,
+            onChangeLockHotkey: () => PromptUserForLockHotkey(isLockingNow: false),
             onOpenSignIn: OpenSignInWindow);
 
         if (_settings.Corner == OverlayCorner.Custom && _settings.Left >= 0 && _settings.Top >= 0)
@@ -201,14 +204,15 @@ public partial class MainWindow : Window
         }
 
         _trayManager = new TrayManager(
-            onShowOrUnlock: () => Dispatcher.Invoke(ShowAndUnlock),
             onToggleVisibility: () => Dispatcher.Invoke(ToggleVisibility),
-            onToggleLock: () => Dispatcher.Invoke(() => SetLockMode(!_isLocked)),
+            onToggleLock: () => Dispatcher.Invoke(ToggleLockRequested),
+            onChangeLockHotkey: () => Dispatcher.Invoke(() => PromptUserForLockHotkey(isLockingNow: false)),
             onSnapCorner: corner => Dispatcher.Invoke(() => SnapToCorner(corner, showToast: true, animate: _settings.SmoothAnimations)),
             onSetSize: (w, h) => Dispatcher.Invoke(() => ApplyVideoSizePreset(w, h, animate: _settings.SmoothAnimations)),
             onPlayPause: () => Dispatcher.Invoke(() => _ = TogglePlayPauseAsync()),
             onExit: () => Dispatcher.Invoke(Close));
 
+        _trayManager.SetLockHotkeyText(LockKeyText);
         _trayManager.UpdateState(IsVisible, _isLocked);
         _topMostTimer.Start();
         _isInitialized = true;
@@ -217,14 +221,6 @@ public partial class MainWindow : Window
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         await InitializeWebViewAsync();
-    }
-
-    private void MainWindow_Activated(object? sender, EventArgs e)
-    {
-        if (!_isInitialized || !_isLocked) return;
-        if ((DateTime.UtcNow - _lockedAtUtc).TotalMilliseconds < 400) return;
-
-        SetLockMode(false);
     }
 
     private async Task InitializeWebViewAsync()
@@ -258,7 +254,7 @@ public partial class MainWindow : Window
             {
                 if (!string.IsNullOrEmpty(args.Uri) &&
                     args.Uri.StartsWith("https://accounts.google.com/", StringComparison.OrdinalIgnoreCase) &&
-                    !_isSignInOpen)
+                    !_isModalOpen)
                 {
                     args.Cancel = true;
                     Dispatcher.BeginInvoke(new Action(OpenSignInWindow));
@@ -309,14 +305,92 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OpenSignInWindow()
+    /// <summary>
+    /// Asks the user to choose their own custom Lock / Unlock shortcut before hard-locking (or when changing in Settings).
+    /// </summary>
+    private bool PromptUserForLockHotkey(bool isLockingNow)
     {
-        if (_webViewEnvironment == null || _isSignInOpen) return;
+        if (_isModalOpen) return false;
 
         _settingsFlyout?.CloseFlyout();
         if (_isLocked) SetLockMode(false);
 
-        _isSignInOpen = true;
+        _isModalOpen = true;
+        // Temporarily release hotkeys so user can test any key (including current binding) without false conflicts
+        UnregisterAllHotKeys();
+
+        bool saved = false;
+        try
+        {
+            var modal = new HotkeyPromptWindow(
+                owner: this,
+                currentBinding: _settings.GetLockHotkey(),
+                isLockingNow: isLockingNow,
+                validateHotkey: ProbeHotkeyAvailable);
+
+            if (modal.ShowDialog() == true && modal.ResultBinding != null)
+            {
+                _settings.SetLockHotkey(modal.ResultBinding);
+                _settings.SaveImmediate();
+                saved = true;
+            }
+        }
+        finally
+        {
+            RegisterAllHotKeys();
+            ApplyLanguage();
+            _isModalOpen = false;
+            NativeMethods.EnforceTopMost(_hwnd);
+        }
+
+        if (saved && !isLockingNow)
+            ShowHudToast(Loc.T("toast.keyupdated").Replace("{key}", LockKeyText), 2000);
+
+        return saved;
+    }
+
+    private bool ProbeHotkeyAvailable(HotkeyBinding candidate)
+    {
+        if (_hwnd == IntPtr.Zero || !candidate.IsValid) return false;
+
+        bool ok = NativeMethods.RegisterHotKey(
+            _hwnd,
+            HK_TEST_PROBE,
+            candidate.Modifiers | NativeMethods.MOD_NOREPEAT,
+            candidate.VirtualKey);
+
+        if (ok)
+            NativeMethods.UnregisterHotKey(_hwnd, HK_TEST_PROBE);
+
+        return ok;
+    }
+
+    private void ToggleLockRequested()
+    {
+        if (_isLocked)
+        {
+            SetLockMode(false);
+            return;
+        }
+
+        // First time locking: ask user to pick their own Lock/Unlock shortcut!
+        if (!_settings.HasConfiguredLockHotkey)
+        {
+            if (!PromptUserForLockHotkey(isLockingNow: true))
+                return;
+        }
+
+        SetLockMode(true);
+    }
+
+    private void OpenSignInWindow()
+    {
+        if (_webViewEnvironment == null || _isModalOpen) return;
+
+        _settingsFlyout?.CloseFlyout();
+        if (_isLocked) SetLockMode(false);
+
+        _isModalOpen = true;
         try
         {
             var signIn = new SignInWindow(_webViewEnvironment, this);
@@ -330,7 +404,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            _isSignInOpen = false;
+            _isModalOpen = false;
             NativeMethods.EnforceTopMost(_hwnd);
         }
     }
@@ -351,10 +425,14 @@ public partial class MainWindow : Window
     {
         if (_hwnd == IntPtr.Zero) return;
 
+        // 1. Always register the user's custom Lock/Unlock hotkey first (highest priority!)
+        var lockHk = _settings.GetLockHotkey();
+        NativeMethods.RegisterHotKey(_hwnd, HK_TOGGLE_LOCK, lockHk.Modifiers | NativeMethods.MOD_NOREPEAT, lockHk.VirtualKey);
+
+        // 2. Register secondary helper hotkeys (won't overwrite user's custom lock key)
         uint ctrlAlt = NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_NOREPEAT;
 
         NativeMethods.RegisterHotKey(_hwnd, HK_TOGGLE_VISIBILITY, ctrlAlt, 0x48); // H
-        NativeMethods.RegisterHotKey(_hwnd, HK_TOGGLE_LOCK, ctrlAlt, 0x4C);       // L
         NativeMethods.RegisterHotKey(_hwnd, HK_SNAP_TL, ctrlAlt, 0x31);           // 1
         NativeMethods.RegisterHotKey(_hwnd, HK_SNAP_TR, ctrlAlt, 0x32);           // 2
         NativeMethods.RegisterHotKey(_hwnd, HK_SNAP_BL, ctrlAlt, 0x33);           // 3
@@ -385,6 +463,21 @@ public partial class MainWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        // Hard-lock double defense: eat any mouse hit-test or mouse-activate message while locked
+        if (_isLocked)
+        {
+            if (msg == NativeMethods.WM_NCHITTEST)
+            {
+                handled = true;
+                return new IntPtr(NativeMethods.HTTRANSPARENT);
+            }
+            if (msg == NativeMethods.WM_MOUSEACTIVATE)
+            {
+                handled = true;
+                return new IntPtr(NativeMethods.MA_NOACTIVATEANDEAT);
+            }
+        }
+
         if (msg == NativeMethods.WM_HOTKEY)
         {
             int id = wParam.ToInt32();
@@ -393,7 +486,7 @@ public partial class MainWindow : Window
             switch (id)
             {
                 case HK_TOGGLE_VISIBILITY: ToggleVisibility(); break;
-                case HK_TOGGLE_LOCK: SetLockMode(!_isLocked); break;
+                case HK_TOGGLE_LOCK: ToggleLockRequested(); break;
                 case HK_SNAP_TL: SnapToCorner(OverlayCorner.TopLeft, showToast: true, animate: _settings.SmoothAnimations); break;
                 case HK_SNAP_TR: SnapToCorner(OverlayCorner.TopRight, showToast: true, animate: _settings.SmoothAnimations); break;
                 case HK_SNAP_BL: SnapToCorner(OverlayCorner.BottomLeft, showToast: true, animate: _settings.SmoothAnimations); break;
@@ -468,13 +561,15 @@ public partial class MainWindow : Window
 
         if (locked)
         {
-            _lockedAtUtc = DateTime.UtcNow;
             _settingsFlyout?.CloseFlyout();
             _isExpandedBrowse = false;
 
             TopBar.Visibility = Visibility.Collapsed;
             OuterBorder.BorderThickness = new Thickness(0);
             ResizeMode = ResizeMode.NoResize;
+            ShowInTaskbar = false;
+            IsHitTestVisible = false;
+            Focusable = false;
             Title = Loc.T("app.title.locked");
 
             double targetW = _settings.VideoWidth;
@@ -490,6 +585,9 @@ public partial class MainWindow : Window
         }
         else
         {
+            IsHitTestVisible = true;
+            Focusable = true;
+            ShowInTaskbar = true;
             TopBar.Visibility = Visibility.Visible;
             OuterBorder.BorderThickness = new Thickness(1);
             ResizeMode = ResizeMode.CanResize;
@@ -506,8 +604,10 @@ public partial class MainWindow : Window
         _trayManager?.UpdateState(IsVisible, _isLocked);
 
         ShowHudToast(
-            _isLocked ? Loc.T("toast.locked") : Loc.T("toast.unlocked"),
-            durationMs: _isLocked ? 2800 : 1500);
+            _isLocked
+                ? Loc.T("toast.locked").Replace("{key}", LockKeyText)
+                : Loc.T("toast.unlocked"),
+            durationMs: _isLocked ? 3000 : 1500);
     }
 
     private void ToggleVisibility()
@@ -833,7 +933,7 @@ public partial class MainWindow : Window
         _settingsFlyout.ShowNear(this, _settings);
     }
 
-    private void LockBtn_Click(object sender, RoutedEventArgs e) => SetLockMode(true);
+    private void LockBtn_Click(object sender, RoutedEventArgs e) => ToggleLockRequested();
 
     private void HideBtn_Click(object sender, RoutedEventArgs e) => ToggleVisibility();
 

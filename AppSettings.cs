@@ -38,6 +38,22 @@ public sealed class AppSettings
     public bool SmoothAnimations { get; set; } = true;
     public int ScreenMargin { get; set; } = 16;
     public string Language { get; set; } = "auto";
+    public bool HasConfiguredLockHotkey { get; set; } = false;
+    public uint LockHotkeyModifiers { get; set; } = NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT;
+    public uint LockHotkeyVirtualKey { get; set; } = 0x4C; // L
+
+    public HotkeyBinding GetLockHotkey() => new()
+    {
+        Modifiers = LockHotkeyModifiers,
+        VirtualKey = LockHotkeyVirtualKey == 0 ? 0x4Cu : LockHotkeyVirtualKey
+    };
+
+    public void SetLockHotkey(HotkeyBinding binding)
+    {
+        LockHotkeyModifiers = binding.Modifiers;
+        LockHotkeyVirtualKey = binding.VirtualKey;
+        HasConfiguredLockHotkey = true;
+    }
 
     public static string AppDataFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GamePiP");
