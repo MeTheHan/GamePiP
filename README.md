@@ -54,7 +54,7 @@
 
 Standard browser Picture-in-Picture breaks down the moment you launch a game like **Rocket League** or **Fortnite**: it drops behind the game window on focus change, steals mouse clicks near the corner, lacks click-through or opacity hotkeys, and cannot be controlled without Alt-Tabbing. Meanwhile, DirectX DLL overlay injectors trigger **Easy Anti-Cheat** / **Vanguard** bans, and Electron-based overlays burn hundreds of megabytes of RAM in the background.
 
-**GamePiP** solves this cleanly using native **Win32 window styles** (`WS_EX_TOPMOST`, `WS_EX_TRANSPARENT`, conditional `LWA_ALPHA`, `SWP_NOACTIVATE`) paired with Windows' built-in hardware-accelerated **Edge WebView2** runtime with Chromium anti-throttling flags.
+**GamePiP** solves this cleanly using native **Win32 window styles** (`WS_EX_TOPMOST`, `WS_EX_TRANSPARENT`, `WS_EX_NOACTIVATE`, `WS_EX_TOOLWINDOW`, conditional `LWA_ALPHA`) paired with Windows' built-in hardware-accelerated **Edge WebView2** runtime with Chromium anti-throttling flags.
 
 | Capability | **GamePiP** | Browser PiP (Chrome / Edge) | DirectX / DLL Injectors | Electron Overlay Apps |
 | :--- | :---: | :---: | :---: | :---: |
@@ -102,7 +102,7 @@ GamePiP runs as a single-instance native WPF process with IPC wake-unlock, vsync
 ```mermaid
 flowchart TD
     UserInput["Global Hotkeys (WM_HOTKEY) + IPC Wake-Unlock"] --> Coordinator["MainWindow Coordinator"]
-    Controls["TopBar UI + TrayManager (Single-Click Unlock)"] --> Coordinator
+    Controls["TopBar UI + HotkeyPromptWindow + TrayManager"] --> Coordinator
 
     Coordinator --> Win32["NativeMethods (Win32 User32 / DWM)"]
     Win32 --> Styles["WS_EX_TOPMOST + WS_EX_TRANSPARENT + WS_EX_NOACTIVATE + WS_EX_TOOLWINDOW"]
@@ -116,7 +116,7 @@ flowchart TD
     Coordinator --> Anim["WindowAnimator (Vsync Atomic Glide)"]
     Coordinator --> SignIn["SignInWindow (960x700 Google/YouTube Login)"]
     Coordinator --> Flyout["SettingsFlyoutWindow + Animated ToastWindow"]
-    Coordinator --> LocSettings["Localization (Live EN/TR) + AppSettings (Async JSON & Startup)"]
+    Coordinator --> LocSettings["Localization (Live EN/TR) + AppSettings (Async JSON + Startup)"]
 ```
 
 ---
@@ -128,7 +128,7 @@ flowchart TD
 
 <br />
 
-All shortcuts are registered globally via Win32 `RegisterHotKey` (`MOD_CONTROL | MOD_ALT | MOD_NOREPEAT`) so they work directly inside your game:
+All shortcuts are registered globally via Win32 `RegisterHotKey` (`MOD_NOREPEAT`) so they work directly inside your game — your **Hard-Lock** key is completely customizable on first lock:
 
 | Shortcut | Action |
 | :--- | :--- |
@@ -193,7 +193,7 @@ Grab your preferred build from the [**Latest GitHub Release**](https://github.co
 Then:
 1. Double-click `GamePiP-Lite.exe` (or `GamePiP.exe`).
 2. In **Rocket League**, **Fortnite**, or any other game, set Display Mode to **Windowed Fullscreen / Borderless**.
-3. Pick a YouTube video (click `⛶` to browse comfortably or `👤` to sign in), snap it to your preferred corner, and click the crimson **Lock** button (`Ctrl + Alt + L`) to play!
+3. Pick a YouTube video (click `⛶` to browse comfortably or `👤` to sign in), snap it to your preferred corner, and click the crimson **Lock** button — pick your own unlock shortcut (e.g., `F8`, `F9`, or `Alt + L`) on the first lock — and play!
 
 ### Option 2: Local Development & Building from Source
 
