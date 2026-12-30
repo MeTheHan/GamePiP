@@ -46,7 +46,7 @@
   <img src="./assets/demo.gif" alt="GamePiP Live Workflow Demo" width="100%" />
 </div>
 
-> Sign in effortlessly via the spacious Google/YouTube window or expand into Browse Mode to pick a video, pick **your own custom Hard-Lock hotkey** (e.g., `F8`, `F9`, or `Alt+L`), lock the overlay so the mouse can **never** touch or steal focus, and glide smoothly between corners mid-match.
+> Watch **YouTube, Twitch, or Kick** edge-to-edge in any corner over your game — pick **your own custom Hard-Lock hotkey** (e.g., `F8`, `F9`, or `Alt+L`), lock the overlay with kernel-verified click-through (plus a tiny unobtrusive corner key hint), and control playback, speed, volume, or opacity mid-match.
 
 ---
 
@@ -62,8 +62,8 @@ Standard browser Picture-in-Picture breaks down the moment you launch a game lik
 | **Mouse-Proof Click-Through (Zero Focus Steal)** | **Yes** (`WS_EX_TRANSPARENT`) | No (steals game focus) | Yes | Limited |
 | **User-Chosen Hard-Lock Hotkey** | **Yes** (Prompted on first lock — e.g. `F8`/`F9`) | N/A | Fixed hotkey | Fixed hotkey |
 | **100% Anti-Cheat Safe (EAC / Fortnite / RL)** | **Yes** (Zero DLL injection) | Yes | **Ban risk** | Yes |
-| **Easy Google Sign-In &amp; Pure Video Mode** | **Yes** (`SignInWindow` + Auto-Skip Ads) | Partial | N/A | Often blocked by embeds |
-| **In-Game Global Hotkeys &amp; Live EN/TR UI** | **Yes** (12 Win32 hotkeys + `EN`/`TR`) | No | Varies | Partial |
+| **YouTube, Twitch &amp; Kick Pure Stream Mode** | **Yes** (`SignInWindow` + Auto-Skip Ads + Speed) | Partial | N/A | Often blocked by embeds |
+| **In-Game Hotkeys (Toggleable) &amp; Live EN/TR UI** | **Yes** (Custom Lock + 13 helpers + `EN`/`TR`) | No | Varies | Partial |
 | **Runtime Footprint** | **Ultra-Light** (`1.3 MB` Lite / native WPF) | Full browser required | Low | Heavy (~250–400 MB RAM) |
 
 ---
@@ -73,22 +73,22 @@ Standard browser Picture-in-Picture breaks down the moment you launch a game lik
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>🔒 True Hard Lock &amp; User-Chosen Unlock Key</h3>
-      On your first lock, GamePiP asks you to record <b>your own shortcut</b> (like <code>F8</code>, <code>F9</code>, or <code>Alt+L</code>). While locked, <code>WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW</code> plus <code>WM_NCHITTEST</code>/<code>WM_MOUSEACTIVATE</code> blocking makes it <b>100% impossible</b> for your mouse to touch, hover, or steal focus — only your chosen key unlocks it!
+      <h3>🔒 Kernel-Verified Hard Lock &amp; Micro Corner Hint</h3>
+      On your first lock, GamePiP asks you to pick <b>your own shortcut</b> (like <code>F8</code>, <code>F9</code>, or <code>Alt+L</code>). Defeating WPF's <code>WM_STYLECHANGING</code> stripping ensures genuine <code>WS_EX_LAYERED | WS_EX_TRANSPARENT</code> click-through — mouse clicks pass 100% straight to your game while a tiny <code>9.5px</code> semi-transparent corner watermark reminds you of your unlock key.
     </td>
     <td width="50%" valign="top">
-      <h3>🎬 1-Click Google Sign-In, Browse Mode &amp; Auto-Skip Ads</h3>
-      Click the <b>Account icon</b> (or YouTube's own Sign-In button) to open a roomy <code>960×700</code> desktop <code>SignInWindow</code> sharing your WebView2 profile cookies — supports 2FA &amp; Passkeys and auto-syncs on completion. Expand to a <code>940×580</code> browse window anytime, control video volume directly, and let <b>Auto-Skip Ads</b> click YouTube's skip button automatically mid-match.
+      <h3>🎬 YouTube, Twitch &amp; Kick + 1-Click Sign-In &amp; Auto-Skip</h3>
+      Switch between <b>YouTube</b>, <b>Twitch</b>, and <b>Kick</b> in 1 click from Settings — Pure Video/Stream mode strips chat &amp; sidebars automatically while keeping homepages browsable. Sign in effortlessly via the roomy <code>960×700</code> <code>SignInWindow</code>, control playback speed (<code>1x–2x</code>) &amp; volume, and auto-skip YouTube ads mid-match.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>📐 Vsync Glide Animations, Custom Controls &amp; EN/TR UI</h3>
-      Corner snaps (<code>Ctrl+Alt+1–4</code>), 4 size presets (<code>Mini</code> / <code>S</code> / <code>M</code> / <code>L</code>), margin presets (<code>0–24px</code>), and Expand/Collapse glide smoothly at monitor refresh rate via atomic <code>SetWindowPos</code> frames with quintic ease-out. Switch live between <b>English</b> and <b>Türkçe</b> (auto-detected from Windows on first launch) and toggle Start with Windows from a sleek dark flyout.
+      <h3>📐 Vsync Glide, 16:9 Ratio Lock &amp; Live EN/TR UI</h3>
+      Corner snaps (<code>Ctrl+Alt+1–4</code>), 4 size presets, margin presets (<code>0–24px</code>), and Expand/Collapse glide smoothly at monitor refresh rate. Native Win32 <code>WM_SIZING</code> locks manual resizes to exact <b>16:9</b> (zero black bars), and you can toggle helper hotkeys, live <b>EN / TR</b> UI, or Start with Windows without cluttering the top bar.
     </td>
     <td width="50%" valign="top">
-      <h3>⚡ Silky-Smooth 60fps Gaming Architecture</h3>
-      Bypasses DWM layered-surface overhead at 100% opacity, passes Chromium anti-throttling flags so YouTube stays 60fps while your game holds foreground focus, isolates settings in an owned floating <code>SettingsFlyoutWindow</code> (zero WebView2 resize stutter), and debounces all settings writes asynchronously off the UI thread.
+      <h3>⚡ 60fps Gaming Architecture &amp; Silent Update Check</h3>
+      Runs WebView2 with Chromium GPU anti-throttling flags so video stays 60fps while your game holds foreground focus, isolates settings in an owned floating flyout (zero video stutter), debounces settings writes off the UI thread, and checks GitHub Releases silently on startup so you're always notified of new versions.
     </td>
   </tr>
 </table>
@@ -105,17 +105,17 @@ flowchart TD
     Controls["TopBar UI + HotkeyPromptWindow + TrayManager"] --> Coordinator
 
     Coordinator --> Win32["NativeMethods (Win32 User32 / DWM)"]
-    Win32 --> Styles["WS_EX_TOPMOST + WS_EX_TRANSPARENT + WS_EX_NOACTIVATE + WS_EX_TOOLWINDOW"]
-    Win32 --> Alpha["Conditional LWA_ALPHA (Zero Overhead at 100%)"]
+    Win32 --> Styles["WS_EX_LAYERED + WS_EX_TRANSPARENT + WM_STYLECHANGING Guard"]
+    Win32 --> Alpha["Native LWA_ALPHA (30%-100%) + WM_SIZING 16:9 Lock"]
     Win32 --> Watchdog["1.5s TopMost Watchdog (SWP_NOACTIVATE + SWP_NOSENDCHANGING)"]
 
     Coordinator --> WV2["Edge WebView2 (GPU Anti-Throttling + Shared Profile)"]
-    WV2 --> YTHelper["YouTubeHelper (Pure-Video CSS + Auto-Skip Ads + Volume)"]
-    WV2 --> MediaCtrl["In-Game JS Media Control (Play / Mute / Seek)"]
+    WV2 --> YTHelper["YouTubeHelper (YouTube / Twitch / Kick Pure Stream + Ad-Skip + Speed)"]
+    WV2 --> MediaCtrl["In-Game JS Media Control (Play / Mute / Volume / Seek / Micro Key Hint)"]
 
     Coordinator --> Anim["WindowAnimator (Vsync Atomic Glide)"]
     Coordinator --> SignIn["SignInWindow (960x700 Google/YouTube Login)"]
-    Coordinator --> Flyout["SettingsFlyoutWindow + Animated ToastWindow"]
+    Coordinator --> Flyout["SettingsFlyoutWindow + ToastWindow + UpdateChecker"]
     Coordinator --> LocSettings["Localization (Live EN/TR) + AppSettings (Async JSON + Startup)"]
 ```
 
@@ -124,22 +124,23 @@ flowchart TD
 ## Deep Dive & Reference
 
 <details id="global-hotkeys-reference">
-<summary><strong>⌨️ Global Hotkeys Reference (12 In-Game Shortcuts)</strong></summary>
+<summary><strong>⌨️ Global Hotkeys Reference (Custom Lock + 13 Toggleable Helper Shortcuts)</strong></summary>
 
 <br />
 
-All shortcuts are registered globally via Win32 `RegisterHotKey` (`MOD_NOREPEAT`) so they work directly inside your game — your **Hard-Lock** key is completely customizable on first lock:
+All shortcuts are registered globally via Win32 `RegisterHotKey` (`MOD_NOREPEAT`) so they work directly inside your game — your **Hard-Lock** key is customizable on first lock, and helper shortcuts (`Ctrl + Alt + ...`) can be toggled off anytime in **Settings → Account & Hotkeys**:
 
 | Shortcut | Action |
 | :--- | :--- |
-| **Your Custom Key** (prompted on first lock, e.g. `F8` / `F9`) | Toggle **Hard Lock** (mouse completely disabled, hides chrome & Taskbar) |
+| **Your Custom Key** (prompted on first lock, e.g. `F8` / `F9`) | Toggle **Hard Lock** (mouse 100% click-through, hides chrome, shows micro corner hint) |
 | `Ctrl + Alt + H` | **Hide / Show** overlay window |
 | `Ctrl + Alt + 1` | Glide to **Top-Left** corner |
 | `Ctrl + Alt + 2` | Glide to **Top-Right** corner |
 | `Ctrl + Alt + 3` | Glide to **Bottom-Left** corner |
 | `Ctrl + Alt + 4` | Glide to **Bottom-Right** corner |
-| `Ctrl + Alt + Space` | **Play / Pause** YouTube video |
-| `Ctrl + Alt + M` | **Mute / Unmute** video audio |
+| `Ctrl + Alt + Space` | **Play / Pause** video / stream |
+| `Ctrl + Alt + M` | **Mute / Unmute** audio |
+| `Ctrl + Alt + PgUp / PgDn` | Adjust video **Volume ±10%** |
 | `Ctrl + Alt + Up` | Increase opacity (`+10%`, up to `100%`) |
 | `Ctrl + Alt + Down` | Decrease opacity (`-10%`, down to `30%`) |
 | `Ctrl + Alt + Left` | Seek backward (`-10s`) |
@@ -154,7 +155,7 @@ All shortcuts are registered globally via Win32 `RegisterHotKey` (`MOD_NOREPEAT`
 
 - **Why Exclusive Fullscreen blocks normal PiP:** In legacy *True Exclusive Fullscreen*, DirectX takes exclusive ownership of the display output. The only way software can draw over it is by injecting a DLL into the game process and hooking `IDXGISwapChain::Present` — which modern kernel anti-cheats (**Easy Anti-Cheat** in Fortnite, **Vanguard**, etc.) block or flag.
 - **Why Borderless Windowed is ideal on Windows 10/11:** Setting your game to **Windowed Fullscreen / Borderless** looks identical to fullscreen, leverages Windows 11's **Flip Model / Optimizations for Windowed Games** (matching exclusive fullscreen frame pacing and latency), and allows GamePiP's standard `HWND_TOPMOST` + `WS_EX_TRANSPARENT` window to sit cleanly on top with **zero anti-cheat risk**.
-- **Zero-Overhead DirectComposition &amp; Anti-Throttling:** GamePiP keeps `AllowsTransparency="False"`, enables Windows 11 rounded corners via `DwmSetWindowAttribute` (`DWMWA_WINDOW_CORNER_PREFERENCE`), and **only** enables `WS_EX_LAYERED` when locked or below 100% opacity so WebView2 renders through native DirectComposition at 100%. WebView2 launches with `--disable-background-timer-throttling`, `--disable-renderer-backgrounding`, `--disable-backgrounding-occluded-windows`, and `--enable-gpu-rasterization` so video stays 60fps while your game is focused.
+- **Defeating WPF's `WS_EX_LAYERED` Stripping:** On WPF windows with `AllowsTransparency="False"` (required so WebView2's child HWND stays visible), WPF's internal `WM_STYLECHANGING` handler silently strips `WS_EX_LAYERED` — which breaks both `WS_EX_TRANSPARENT` click-through and `SetLayeredWindowAttributes(LWA_ALPHA)` opacity. GamePiP intercepts `WM_STYLECHANGING` (`GWL_EXSTYLE`) in `WndProc`, restores `WS_EX_LAYERED` directly in `STYLESTRUCT.styleNew`, and keeps WebView2's D3D child HWNDs enabled so unlocking never causes gray frames. WebView2 also launches with `--disable-background-timer-throttling`, `--disable-renderer-backgrounding`, `--disable-backgrounding-occluded-windows`, and `--enable-gpu-rasterization` so video stays 60fps while your game has focus.
 - **Vsync Atomic Glide &amp; Airspace Isolation:** `WindowAnimator` interpolates bounds on `CompositionTarget.Rendering` with a single atomic `SetWindowPos` per frame (zero diagonal stair-stepping), while `ToastWindow` and `SettingsFlyoutWindow` live in dedicated top-level windows so they never clip behind WebView2's HWND airspace.
 
 </details>
@@ -174,8 +175,8 @@ All shortcuts are registered globally via Win32 `RegisterHotKey` (`MOD_NOREPEAT`
   Open **Settings** (sliders icon) and click **`EN`** or **`TR`** in the top-right header. Every tooltip, panel, tray item, and toast updates live without restarting.
 - **Where are my YouTube login cookies and settings stored?**
   Everything stays 100% local on your machine under `%LocalAppData%\GamePiP\` (`settings.json` and `WebView2Profile`). GamePiP collects zero telemetry and makes no external network calls outside the pages you open in WebView2.
-- **Can I open Twitch, Kick, or another site instead of YouTube?**
-  Yes! Paste any `http://` or `https://` URL into the top bar and press `Enter`. Pure Video CSS only activates on `youtube.com/watch` and `youtube.com/live/*` pages.
+- **Can I watch Twitch or Kick streams instead of YouTube?**
+  Yes! Open **Settings → Quick Source** and click **YouTube**, **Twitch**, or **Kick** (or paste any URL into the top bar). Pure Video / Stream mode automatically hides chat &amp; navigation bars on YouTube `/watch` &amp; `/live`, Twitch channels, and Kick channels while keeping homepages &amp; directories browsable.
 
 </details>
 
