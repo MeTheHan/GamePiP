@@ -227,6 +227,27 @@ internal static class YouTubeHelper
         })();
         """;
 
+    public static string SetPointerBlockScript(bool locked)
+    {
+        string enabled = locked ? "true" : "false";
+        return $$"""
+        (function() {
+            let s = document.getElementById('gamepip-lock-style');
+            if ({{enabled}}) {
+                if (!s) {
+                    s = document.createElement('style');
+                    s.id = 'gamepip-lock-style';
+                    (document.head || document.documentElement).appendChild(s);
+                }
+                s.textContent = 'html, body, * { pointer-events: none !important; user-select: none !important; cursor: default !important; }';
+                if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+            } else if (s) {
+                s.remove();
+            }
+        })();
+        """;
+    }
+
     public const string TogglePlayPauseScript = """
         (function() {
             const v = document.querySelector('video');

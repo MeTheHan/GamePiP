@@ -25,6 +25,7 @@ internal static class NativeMethods
     public const uint SWP_NOSENDCHANGING = 0x0400;
 
     public const int WM_MOUSEACTIVATE = 0x0021;
+    public const int WM_STYLECHANGING = 0x007C;
     public const int WM_NCHITTEST = 0x0084;
     public const int WM_HOTKEY = 0x0312;
 
@@ -73,6 +74,14 @@ internal static class NativeMethods
     [DllImport("dwmapi.dll", PreserveSig = true)]
     public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern bool EnableWindow(IntPtr hWnd, bool bEnable);
+
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool DestroyIcon(IntPtr hIcon);
 
@@ -95,13 +104,16 @@ internal static class NativeMethods
     {
         if (hwnd == IntPtr.Zero) return;
 
-        bool needsLayered = clickThrough || opacity < 0.995;
+        // CRITICAL WINDOWS 10/11 + WEBVIEW2 RULE:
+        // WS_EX_LAYERED MUST be set in SourceInitialized BEFORE WebView2 attaches DirectComposition,
+        // and MUST NEVER be removed later (Windows kernel silently rejects re-adding WS_EX_LAYERED once WebView2 is attached!).
+        // Without WS_EX_LAYERED, WS_EX_TRANSPARENT does NOT pass mouse clicks through and LWA_ALPHA fails with ERROR_INVALID_PARAMETER (87)!
         long exStyle = GetExStyle(hwnd);
-        long newStyle = exStyle | WS_EX_TOPMOST;
+        long newStyle = exStyle | WS_EX_TOPMOST | WS_EX_LAYERED;
 
         if (clickThrough)
         {
-            // HARD LOCK: completely untouchable by mouse, never activates, hidden from Alt+Tab & Taskbar!
+            // HARD LOCK: completely click-through, never activates, hidden from Alt+Tab & Taskbar
             newStyle |= WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
         }
         else
@@ -110,11 +122,6 @@ internal static class NativeMethods
             newStyle &= ~WS_EX_NOACTIVATE;
             newStyle &= ~WS_EX_TOOLWINDOW;
         }
-
-        if (needsLayered)
-            newStyle |= WS_EX_LAYERED;
-        else
-            newStyle &= ~WS_EX_LAYERED;
 
         if (newStyle != exStyle)
         {
@@ -126,36 +133,38 @@ internal static class NativeMethods
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         }
 
-        if (needsLayered)
+        byte alpha = (byte)Math.Clamp(Math.Round(opacity * 255.0), 40, 255);
+        SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
+
+        // Also lock/unlock all child HWNDs (HwndHost + Chrome_WidgetWin_0/1)
+        ApplyChildClickThrough(hwnd, clickThrough);
+    }
+
+    public static void ApplyChildClickThrough(IntPtr parentHwnd, bool clickThrough)
+    {
+        if (parentHwnd == IntPtr.Zero) return;
+
+        EnumChildWindows(parentHwnd, (child, _) =>
         {
-            byte alpha = (byte)Math.Clamp(Math.Round(opacity * 255.0), 40, 255);
-            SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
-        }
+            long childEx = GetExStyle(child);
+            long nextEx = clickThrough
+                ? (childEx | WS_EX_TRANSPARENT)
+                : (childEx & ~WS_EX_TRANSPARENT);
+
+            if (nextEx != childEx)
+                SetExStyle(child, nextEx);
+
+            EnableWindow(child, !clickThrough);
+            return true;
+        }, IntPtr.Zero);
     }
 
     public static void UpdateOpacityFast(IntPtr hwnd, bool clickThrough, double opacity)
     {
         if (hwnd == IntPtr.Zero) return;
 
-        bool needsLayered = clickThrough || opacity < 0.995;
-        long exStyle = GetExStyle(hwnd);
-        bool isLayered = (exStyle & WS_EX_LAYERED) != 0;
-
-        if (needsLayered && !isLayered)
-        {
-            SetExStyle(hwnd, exStyle | WS_EX_LAYERED);
-        }
-        else if (!needsLayered && isLayered)
-        {
-            SetExStyle(hwnd, exStyle & ~WS_EX_LAYERED);
-            return;
-        }
-
-        if (needsLayered)
-        {
-            byte alpha = (byte)Math.Clamp(Math.Round(opacity * 255.0), 40, 255);
-            SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
-        }
+        byte alpha = (byte)Math.Clamp(Math.Round(opacity * 255.0), 40, 255);
+        SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
     }
 
     public static void ApplyToastWindowStyles(IntPtr hwnd)

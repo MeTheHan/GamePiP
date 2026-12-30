@@ -89,7 +89,10 @@ public partial class MainWindow : Window
                 !_animator.IsAnimating &&
                 (_settingsFlyout == null || !_settingsFlyout.IsVisible))
             {
-                NativeMethods.EnforceTopMost(_hwnd);
+                if (_isLocked)
+                    NativeMethods.ApplyOverlayWindowStyles(_hwnd, true, _settings.Opacity);
+                else
+                    NativeMethods.EnforceTopMost(_hwnd);
             }
         };
 
@@ -289,7 +292,14 @@ public partial class MainWindow : Window
             {
                 LoadingText.Visibility = Visibility.Collapsed;
                 if (args.IsSuccess)
+                {
                     await ApplyCleanVideoScriptAsync();
+                    if (_isLocked)
+                    {
+                        NativeMethods.ApplyOverlayWindowStyles(_hwnd, true, _settings.Opacity);
+                        await ApplyPointerBlockScriptAsync(true);
+                    }
+                }
             };
 
             core.HistoryChanged += async (_, _) =>
@@ -421,6 +431,16 @@ public partial class MainWindow : Window
         catch { }
     }
 
+    private async Task ApplyPointerBlockScriptAsync(bool locked)
+    {
+        if (WebView.CoreWebView2 == null) return;
+        try
+        {
+            await WebView.CoreWebView2.ExecuteScriptAsync(YouTubeHelper.SetPointerBlockScript(locked));
+        }
+        catch { }
+    }
+
     private void RegisterAllHotKeys()
     {
         if (_hwnd == IntPtr.Zero) return;
@@ -463,6 +483,18 @@ public partial class MainWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        // WPF's internal WindowFilterMessage (Hook #1) strips WS_EX_LAYERED from STYLESTRUCT.styleNew
+        // whenever AllowsTransparency == false. Restore WS_EX_LAYERED right back in Hook #2 so
+        // native Win32 WS_EX_LAYERED | WS_EX_TRANSPARENT click-through and LWA_ALPHA opacity work 100%!
+        if (msg == NativeMethods.WM_STYLECHANGING && wParam.ToInt32() == NativeMethods.GWL_EXSTYLE && lParam != IntPtr.Zero)
+        {
+            int styleNew = System.Runtime.InteropServices.Marshal.ReadInt32(lParam, 4);
+            styleNew |= NativeMethods.WS_EX_LAYERED;
+            System.Runtime.InteropServices.Marshal.WriteInt32(lParam, 4, styleNew);
+            handled = true;
+            return IntPtr.Zero;
+        }
+
         // Hard-lock double defense: eat any mouse hit-test or mouse-activate message while locked
         if (_isLocked)
         {
@@ -564,33 +596,38 @@ public partial class MainWindow : Window
             _settingsFlyout?.CloseFlyout();
             _isExpandedBrowse = false;
 
+            // IMPORTANT: Do NOT toggle WPF ShowInTaskbar or ResizeMode here — WPF rewrites GWL_EXSTYLE
+            // when those change and silently wipes out WS_EX_LAYERED / WS_EX_TRANSPARENT!
+            // Win32 WS_EX_TOOLWINDOW handles hiding from Taskbar & Alt+Tab cleanly without clobbering styles.
             TopBar.Visibility = Visibility.Collapsed;
             OuterBorder.BorderThickness = new Thickness(0);
-            ResizeMode = ResizeMode.NoResize;
-            ShowInTaskbar = false;
             IsHitTestVisible = false;
             Focusable = false;
+            WebView.IsEnabled = false;
             Title = Loc.T("app.title.locked");
 
             double targetW = _settings.VideoWidth;
             double targetH = _settings.VideoHeight;
             var (tx, ty) = ComputeTargetPosition(_settings.Corner, targetW, targetH);
 
+            Keyboard.ClearFocus();
             NativeMethods.ApplyOverlayWindowStyles(_hwnd, true, _settings.Opacity);
+            _ = ApplyPointerBlockScriptAsync(true);
+
             GlideBounds(tx, ty, targetW, targetH, _settings.SmoothAnimations, () =>
             {
                 NativeMethods.ApplyOverlayWindowStyles(_hwnd, true, _settings.Opacity);
                 _ = ApplyCleanVideoScriptAsync();
+                _ = ApplyPointerBlockScriptAsync(true);
             });
         }
         else
         {
+            WebView.IsEnabled = true;
             IsHitTestVisible = true;
             Focusable = true;
-            ShowInTaskbar = true;
             TopBar.Visibility = Visibility.Visible;
             OuterBorder.BorderThickness = new Thickness(1);
-            ResizeMode = ResizeMode.CanResize;
             Title = Loc.T("app.title");
 
             double targetW = _settings.VideoWidth;
@@ -598,6 +635,7 @@ public partial class MainWindow : Window
             var (tx, ty) = ComputeTargetPosition(_settings.Corner, targetW, targetH);
 
             NativeMethods.ApplyOverlayWindowStyles(_hwnd, false, _settings.Opacity);
+            _ = ApplyPointerBlockScriptAsync(false);
             GlideBounds(tx, ty, targetW, targetH, _settings.SmoothAnimations);
         }
 
