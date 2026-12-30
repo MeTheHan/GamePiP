@@ -27,10 +27,29 @@ internal static class NativeMethods
     public const int WM_MOUSEACTIVATE = 0x0021;
     public const int WM_STYLECHANGING = 0x007C;
     public const int WM_NCHITTEST = 0x0084;
+    public const int WM_SIZING = 0x0214;
     public const int WM_HOTKEY = 0x0312;
+
+    public const int WMSZ_LEFT = 1;
+    public const int WMSZ_RIGHT = 2;
+    public const int WMSZ_TOP = 3;
+    public const int WMSZ_TOPLEFT = 4;
+    public const int WMSZ_TOPRIGHT = 5;
+    public const int WMSZ_BOTTOM = 6;
+    public const int WMSZ_BOTTOMLEFT = 7;
+    public const int WMSZ_BOTTOMRIGHT = 8;
 
     public const int MA_NOACTIVATEANDEAT = 4;
     public const int HTTRANSPARENT = -1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
 
     public const uint MOD_ALT = 0x0001;
     public const uint MOD_CONTROL = 0x0002;

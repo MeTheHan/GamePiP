@@ -33,9 +33,12 @@ public sealed class AppSettings
     public double VideoHeight { get; set; } = 270;
     public double Opacity { get; set; } = 1.0;
     public int Volume { get; set; } = 75;
+    public double PlaybackSpeed { get; set; } = 1.0;
     public bool VideoOnlyMode { get; set; } = true;
     public bool AutoSkipAds { get; set; } = true;
+    public bool LockAspectRatio { get; set; } = true;
     public bool SmoothAnimations { get; set; } = true;
+    public bool EnableHelperHotkeys { get; set; } = true;
     public int ScreenMargin { get; set; } = 16;
     public string Language { get; set; } = "auto";
     public bool HasConfiguredLockHotkey { get; set; } = false;
@@ -113,6 +116,7 @@ public sealed class AppSettings
                 {
                     loaded.Opacity = Math.Clamp(loaded.Opacity, 0.30, 1.0);
                     loaded.Volume = Math.Clamp(loaded.Volume, 0, 100);
+                    loaded.PlaybackSpeed = Math.Clamp(loaded.PlaybackSpeed, 0.5, 2.0);
                     loaded.VideoWidth = Math.Clamp(loaded.VideoWidth, 280, 1400);
                     loaded.VideoHeight = Math.Clamp(loaded.VideoHeight, 158, 900);
                     loaded.ScreenMargin = Math.Clamp(loaded.ScreenMargin, 0, 64);

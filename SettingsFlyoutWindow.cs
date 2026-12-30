@@ -10,7 +10,7 @@ using System.Windows.Media.Animation;
 namespace GamePiP;
 
 /// <summary>
-/// Crash-safe, smoothly animated floating Settings, Language (EN/TR), Account & Hotkeys Flyout.
+/// Clean, compact, crash-safe floating Settings, Platform Switcher, Language (EN/TR), Account & Hotkeys Flyout.
 /// Measures only the inner Border (_card) — never calls Window.Measure() before HWND creation!
 /// </summary>
 public sealed class SettingsFlyoutWindow : Window
@@ -27,15 +27,23 @@ public sealed class SettingsFlyoutWindow : Window
     private readonly StackPanel _generalPage;
     private readonly StackPanel _accountPage;
 
-    // Labels updated dynamically on live EN/TR language switch
+    // Optional update banner (hidden unless a newer GitHub Release exists)
+    private readonly Border _updateBanner;
+    private readonly TextBlock _updateTitleText;
+    private readonly System.Windows.Controls.Button _updateDownloadBtn;
+    private UpdateInfo? _availableUpdate;
+
+    // Dynamic localized labels
     private readonly TextBlock _lblLockKeyLabel;
     private readonly TextBlock _lblLockKeyBadge;
     private readonly System.Windows.Controls.Button _changeLockKeyBtn;
+    private readonly TextBlock _lblSourceSection;
     private readonly TextBlock _lblCornerSection;
     private readonly TextBlock _lblSizeSection;
     private readonly TextBlock _lblMarginSection;
     private readonly TextBlock _lblOpacity;
     private readonly TextBlock _lblVolume;
+    private readonly TextBlock _lblSpeed;
     private readonly TextBlock _lblSignInTitle;
     private readonly TextBlock _lblSignInDesc;
     private readonly System.Windows.Controls.Button _signInBtn;
@@ -48,6 +56,7 @@ public sealed class SettingsFlyoutWindow : Window
     private readonly Dictionary<OverlayCorner, System.Windows.Controls.Button> _cornerButtons = new();
     private readonly Dictionary<int, System.Windows.Controls.Button> _sizeButtons = new();
     private readonly Dictionary<int, System.Windows.Controls.Button> _marginButtons = new();
+    private readonly Dictionary<double, System.Windows.Controls.Button> _speedButtons = new();
 
     private readonly Slider _opacitySlider;
     private readonly TextBlock _opacityText;
@@ -55,8 +64,10 @@ public sealed class SettingsFlyoutWindow : Window
     private readonly TextBlock _volumeText;
     private readonly System.Windows.Controls.CheckBox _videoOnlyToggle;
     private readonly System.Windows.Controls.CheckBox _autoSkipToggle;
+    private readonly System.Windows.Controls.CheckBox _aspectRatioToggle;
     private readonly System.Windows.Controls.CheckBox _animationsToggle;
     private readonly System.Windows.Controls.CheckBox _startupToggle;
+    private readonly System.Windows.Controls.CheckBox _helperHotkeysToggle;
 
     private bool _suppressEvents;
     private bool _isGeneralTab = true;
@@ -64,15 +75,19 @@ public sealed class SettingsFlyoutWindow : Window
 
     public SettingsFlyoutWindow(
         Window owner,
+        Action<string> onNavigateSource,
         Action<OverlayCorner> onSnapCorner,
         Action<double, double> onSetSize,
         Action<int> onMarginChanged,
         Action<double> onOpacityChanged,
         Action<int> onVolumeChanged,
+        Action<double> onSpeedChanged,
         Action<bool> onVideoOnlyChanged,
         Action<bool> onAutoSkipChanged,
+        Action<bool> onAspectRatioChanged,
         Action<bool> onAnimationsChanged,
         Action<bool> onStartupChanged,
+        Action<bool> onHelperHotkeysChanged,
         Action<string> onLanguageChanged,
         Action onChangeLockHotkey,
         Action onOpenSignIn)
@@ -88,10 +103,10 @@ public sealed class SettingsFlyoutWindow : Window
 
         _slideTransform = new TranslateTransform(0, 0);
 
-        var root = new StackPanel { Width = 336 };
+        var root = new StackPanel { Width = 340 };
 
         // --- Header: Tabs + EN/TR Switcher + Close ---
-        var headerGrid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+        var headerGrid = new Grid { Margin = new Thickness(0, 0, 0, 9) };
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -104,7 +119,6 @@ public sealed class SettingsFlyoutWindow : Window
 
         var rightHeader = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
 
-        // Compact EN | TR language switcher pill
         var langContainer = new Border
         {
             Background = BrushFromHex("#181E2E"),
@@ -136,18 +150,63 @@ public sealed class SettingsFlyoutWindow : Window
         headerGrid.Children.Add(rightHeader);
         root.Children.Add(headerGrid);
 
+        // --- Optional Update Banner (shown only when a newer GitHub release is found) ---
+        _updateTitleText = new TextBlock
+        {
+            Foreground = BrushFromHex("#ECFDF5"),
+            FontFamily = new System.Windows.Media.FontFamily("Segoe UI Semibold"),
+            FontSize = 11.5,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _updateDownloadBtn = new System.Windows.Controls.Button
+        {
+            Content = Loc.T("settings.update.btn"),
+            Height = 23,
+            Padding = new Thickness(9, 1, 9, 1),
+            Background = BrushFromHex("#16A34A"),
+            Style = (Style)System.Windows.Application.Current.FindResource("HudPrimaryButton"),
+            FontSize = 11
+        };
+        _updateDownloadBtn.Click += (_, _) =>
+        {
+            if (_availableUpdate != null)
+            {
+                CloseFlyout();
+                UpdateChecker.OpenReleasePage(_availableUpdate.ReleaseUrl);
+            }
+        };
+        var updGrid = new Grid();
+        updGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        updGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        updGrid.Children.Add(_updateTitleText);
+        Grid.SetColumn(_updateDownloadBtn, 1);
+        updGrid.Children.Add(_updateDownloadBtn);
+
+        _updateBanner = new Border
+        {
+            Visibility = Visibility.Collapsed,
+            Background = BrushFromHex("#0F291E"),
+            BorderBrush = BrushFromHex("#22C55E"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(9, 6, 9, 6),
+            Margin = new Thickness(0, 0, 0, 9),
+            Child = updGrid
+        };
+        root.Children.Add(_updateBanner);
+
         // ==================== PAGE 1: GENERAL SETTINGS ====================
         _generalPage = new StackPanel();
 
-        // Custom Lock Hotkey Quick Card
+        // 1. Custom Lock Hotkey Card
         var lockKeyCard = new Border
         {
             Background = BrushFromHex("#171D2E"),
             BorderBrush = BrushFromHex("#2E3852"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(9, 7, 9, 7),
-            Margin = new Thickness(0, 0, 0, 10)
+            Padding = new Thickness(9, 6, 9, 6),
+            Margin = new Thickness(0, 0, 0, 8)
         };
         var lockKeyGrid = new Grid();
         lockKeyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -189,7 +248,7 @@ public sealed class SettingsFlyoutWindow : Window
         _changeLockKeyBtn = new System.Windows.Controls.Button
         {
             Content = Loc.T("settings.lockkey.change"),
-            Height = 24,
+            Height = 23,
             Padding = new Thickness(8, 1, 8, 1),
             Style = (Style)System.Windows.Application.Current.FindResource("HudPillButton")
         };
@@ -203,18 +262,29 @@ public sealed class SettingsFlyoutWindow : Window
         lockKeyCard.Child = lockKeyGrid;
         _generalPage.Children.Add(lockKeyCard);
 
+        // 2. Quick Platform Switcher (YouTube / Twitch / Kick)
+        _lblSourceSection = MakeSectionLabel(Loc.T("settings.section.source"));
+        _generalPage.Children.Add(_lblSourceSection);
+        var srcGrid = new UniformGrid { Columns = 3, Rows = 1, Margin = new Thickness(0, 0, 0, 8) };
+        srcGrid.Children.Add(MakeSourceBtn("YouTube", YouTubeHelper.YouTubeHomeUrl, onNavigateSource));
+        srcGrid.Children.Add(MakeSourceBtn("Twitch", YouTubeHelper.TwitchHomeUrl, onNavigateSource));
+        srcGrid.Children.Add(MakeSourceBtn("Kick", YouTubeHelper.KickHomeUrl, onNavigateSource));
+        _generalPage.Children.Add(srcGrid);
+
+        // 3. Corners
         _lblCornerSection = MakeSectionLabel(Loc.T("settings.section.corner"));
         _generalPage.Children.Add(_lblCornerSection);
-        var cornerGrid = new UniformGrid { Columns = 4, Rows = 1, Margin = new Thickness(0, 0, 0, 10) };
+        var cornerGrid = new UniformGrid { Columns = 4, Rows = 1, Margin = new Thickness(0, 0, 0, 8) };
         AddCornerBtn(cornerGrid, OverlayCorner.TopLeft, Loc.T("settings.corner.tl"), onSnapCorner);
         AddCornerBtn(cornerGrid, OverlayCorner.TopRight, Loc.T("settings.corner.tr"), onSnapCorner);
         AddCornerBtn(cornerGrid, OverlayCorner.BottomLeft, Loc.T("settings.corner.bl"), onSnapCorner);
         AddCornerBtn(cornerGrid, OverlayCorner.BottomRight, Loc.T("settings.corner.br"), onSnapCorner);
         _generalPage.Children.Add(cornerGrid);
 
+        // 4. Sizes & Margin
         _lblSizeSection = MakeSectionLabel(Loc.T("settings.section.size"));
         _generalPage.Children.Add(_lblSizeSection);
-        var sizeGrid = new UniformGrid { Columns = 4, Rows = 1, Margin = new Thickness(0, 0, 0, 10) };
+        var sizeGrid = new UniformGrid { Columns = 4, Rows = 1, Margin = new Thickness(0, 0, 0, 8) };
         AddSizeBtn(sizeGrid, 280, 158, Loc.T("settings.size.xs"), onSetSize);
         AddSizeBtn(sizeGrid, 360, 202, Loc.T("settings.size.s"), onSetSize);
         AddSizeBtn(sizeGrid, 480, 270, Loc.T("settings.size.m"), onSetSize);
@@ -223,14 +293,14 @@ public sealed class SettingsFlyoutWindow : Window
 
         _lblMarginSection = MakeSectionLabel(Loc.T("settings.section.margin"));
         _generalPage.Children.Add(_lblMarginSection);
-        var marginGrid = new UniformGrid { Columns = 4, Rows = 1, Margin = new Thickness(0, 0, 0, 11) };
+        var marginGrid = new UniformGrid { Columns = 4, Rows = 1, Margin = new Thickness(0, 0, 0, 9) };
         AddMarginBtn(marginGrid, 0, "0 px", onMarginChanged);
         AddMarginBtn(marginGrid, 8, "8 px", onMarginChanged);
         AddMarginBtn(marginGrid, 16, "16 px", onMarginChanged);
         AddMarginBtn(marginGrid, 24, "24 px", onMarginChanged);
         _generalPage.Children.Add(marginGrid);
 
-        // Opacity Slider
+        // 5. Opacity, Volume & Playback Speed
         _opacityText = MakeValueText("100%");
         _opacitySlider = new Slider
         {
@@ -250,7 +320,6 @@ public sealed class SettingsFlyoutWindow : Window
         _lblOpacity = MakeSliderLabel(Loc.T("settings.slider.opacity"));
         _generalPage.Children.Add(MakeSliderRow(_lblOpacity, _opacitySlider, _opacityText));
 
-        // Volume Slider
         _volumeText = MakeValueText("75%");
         _volumeSlider = new Slider
         {
@@ -273,20 +342,38 @@ public sealed class SettingsFlyoutWindow : Window
         _lblVolume = MakeSliderLabel(Loc.T("settings.slider.volume"));
         _generalPage.Children.Add(MakeSliderRow(_lblVolume, _volumeSlider, _volumeText));
 
+        // Playback Speed row (compact, aligned right under Volume)
+        var speedRow = new Grid { Margin = new Thickness(2, 2, 2, 6) };
+        speedRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(74) });
+        speedRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _lblSpeed = MakeSliderLabel(Loc.T("settings.slider.speed"));
+        speedRow.Children.Add(_lblSpeed);
+        var speedGrid = new UniformGrid { Columns = 4, Rows = 1 };
+        AddSpeedBtn(speedGrid, 1.0, "1x", onSpeedChanged);
+        AddSpeedBtn(speedGrid, 1.25, "1.25x", onSpeedChanged);
+        AddSpeedBtn(speedGrid, 1.5, "1.5x", onSpeedChanged);
+        AddSpeedBtn(speedGrid, 2.0, "2x", onSpeedChanged);
+        Grid.SetColumn(speedGrid, 1);
+        speedRow.Children.Add(speedGrid);
+        _generalPage.Children.Add(speedRow);
+
         _generalPage.Children.Add(new Border
         {
             Height = 1,
             Background = BrushFromHex("#222A3D"),
-            Margin = new Thickness(0, 6, 0, 8)
+            Margin = new Thickness(0, 4, 0, 6)
         });
 
+        // 6. Compact Toggle Switches
         _videoOnlyToggle = MakeToggle(Loc.T("settings.toggle.videoonly"), v => onVideoOnlyChanged(v));
         _autoSkipToggle = MakeToggle(Loc.T("settings.toggle.autoskip"), v => onAutoSkipChanged(v));
+        _aspectRatioToggle = MakeToggle(Loc.T("settings.toggle.aspect"), v => onAspectRatioChanged(v));
         _animationsToggle = MakeToggle(Loc.T("settings.toggle.animations"), v => onAnimationsChanged(v));
         _startupToggle = MakeToggle(Loc.T("settings.toggle.startup"), v => onStartupChanged(v));
 
         _generalPage.Children.Add(_videoOnlyToggle);
         _generalPage.Children.Add(_autoSkipToggle);
+        _generalPage.Children.Add(_aspectRatioToggle);
         _generalPage.Children.Add(_animationsToggle);
         _generalPage.Children.Add(_startupToggle);
 
@@ -302,7 +389,7 @@ public sealed class SettingsFlyoutWindow : Window
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(10, 9, 10, 10),
-            Margin = new Thickness(0, 0, 0, 10)
+            Margin = new Thickness(0, 0, 0, 9)
         };
         var signInStack = new StackPanel();
         _lblSignInTitle = new TextBlock
@@ -352,9 +439,13 @@ public sealed class SettingsFlyoutWindow : Window
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(10, 8, 10, 8),
-            Margin = new Thickness(0, 0, 0, 10),
+            Margin = new Thickness(0, 0, 0, 9),
             Child = _lblUnlockNote
         });
+
+        _helperHotkeysToggle = MakeToggle(Loc.T("settings.toggle.helpers"), v => onHelperHotkeysChanged(v));
+        _helperHotkeysToggle.Margin = new Thickness(2, 0, 2, 7);
+        _accountPage.Children.Add(_helperHotkeysToggle);
 
         _lblHotkeysSection = MakeSectionLabel(Loc.T("settings.section.hotkeys"));
         _accountPage.Children.Add(_lblHotkeysSection);
@@ -366,6 +457,7 @@ public sealed class SettingsFlyoutWindow : Window
         hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + 1 / 2 / 3 / 4", "hk.corners"));
         hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + Space", "hk.play"));
         hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + M", "hk.mute"));
+        hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + PgUp / PgDn", "hk.volume"));
         hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + ↑ / ↓", "hk.opacity"));
         hkStack.Children.Add(MakeHotkeyRow("Ctrl + Alt + ← / →", "hk.seek"));
         _accountPage.Children.Add(hkStack);
@@ -378,7 +470,7 @@ public sealed class SettingsFlyoutWindow : Window
             BorderBrush = BrushFromHex("#2D3750"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(13, 11, 13, 12),
+            Padding = new Thickness(12, 10, 12, 11),
             RenderTransform = _slideTransform,
             Opacity = 0,
             Child = root
@@ -395,17 +487,32 @@ public sealed class SettingsFlyoutWindow : Window
         };
     }
 
+    public void SetAvailableUpdate(UpdateInfo info)
+    {
+        _availableUpdate = info;
+        _updateTitleText.Text = Loc.T("settings.update.title").Replace("{ver}", info.LatestVersion);
+        _updateDownloadBtn.Content = Loc.T("settings.update.btn");
+        _updateBanner.Visibility = Visibility.Visible;
+    }
+
     public void ApplyLanguage()
     {
         _tabGeneralBtn.Content = Loc.T("settings.tab.general");
         _tabAccountBtn.Content = Loc.T("settings.tab.account");
         _closeBtn.ToolTip = Loc.T("settings.close.tip");
 
+        if (_availableUpdate != null)
+        {
+            _updateTitleText.Text = Loc.T("settings.update.title").Replace("{ver}", _availableUpdate.LatestVersion);
+            _updateDownloadBtn.Content = Loc.T("settings.update.btn");
+        }
+
         _lblLockKeyLabel.Text = Loc.T("settings.lockkey.label");
         _changeLockKeyBtn.Content = Loc.T("settings.lockkey.change");
         _lblLockKeyBadge.Text = _currentLockKeyText;
         _hkLockKeyPillText.Text = _currentLockKeyText;
 
+        _lblSourceSection.Text = Loc.T("settings.section.source");
         _lblCornerSection.Text = Loc.T("settings.section.corner");
         _cornerButtons[OverlayCorner.TopLeft].Content = Loc.T("settings.corner.tl");
         _cornerButtons[OverlayCorner.TopRight].Content = Loc.T("settings.corner.tr");
@@ -421,11 +528,14 @@ public sealed class SettingsFlyoutWindow : Window
         _lblMarginSection.Text = Loc.T("settings.section.margin");
         _lblOpacity.Text = Loc.T("settings.slider.opacity");
         _lblVolume.Text = Loc.T("settings.slider.volume");
+        _lblSpeed.Text = Loc.T("settings.slider.speed");
 
         _videoOnlyToggle.Content = Loc.T("settings.toggle.videoonly");
         _autoSkipToggle.Content = Loc.T("settings.toggle.autoskip");
+        _aspectRatioToggle.Content = Loc.T("settings.toggle.aspect");
         _animationsToggle.Content = Loc.T("settings.toggle.animations");
         _startupToggle.Content = Loc.T("settings.toggle.startup");
+        _helperHotkeysToggle.Content = Loc.T("settings.toggle.helpers");
 
         _lblSignInTitle.Text = Loc.T("settings.signin.title");
         _lblSignInDesc.Text = Loc.T("settings.signin.desc");
@@ -469,8 +579,10 @@ public sealed class SettingsFlyoutWindow : Window
 
         _videoOnlyToggle.IsChecked = settings.VideoOnlyMode;
         _autoSkipToggle.IsChecked = settings.AutoSkipAds;
+        _aspectRatioToggle.IsChecked = settings.LockAspectRatio;
         _animationsToggle.IsChecked = settings.SmoothAnimations;
         _startupToggle.IsChecked = AppSettings.GetStartWithWindows();
+        _helperHotkeysToggle.IsChecked = settings.EnableHelperHotkeys;
 
         HighlightActivePills(settings);
         UpdateLanguageToggleStyle();
@@ -492,6 +604,9 @@ public sealed class SettingsFlyoutWindow : Window
 
         foreach (var kv in _marginButtons)
             kv.Value.Style = kv.Key == settings.ScreenMargin ? activeStyle : normalStyle;
+
+        foreach (var kv in _speedButtons)
+            kv.Value.Style = Math.Abs(kv.Key - settings.PlaybackSpeed) < 0.05 ? activeStyle : normalStyle;
     }
 
     public void ShowNear(Window anchor, AppSettings settings, bool openAccountTab = false)
@@ -506,7 +621,6 @@ public sealed class SettingsFlyoutWindow : Window
 
         Show();
         Activate();
-        // Refine position cleanly once actual HWND dimensions are available
         RepositionNear(anchor);
 
         var hwnd = new WindowInteropHelper(this).Handle;
@@ -519,12 +633,10 @@ public sealed class SettingsFlyoutWindow : Window
 
     public void RepositionNear(Window anchor)
     {
-        // IMPORTANT: Measure _card (Border), NEVER call Window.Measure() before Show() — calling Window.Measure()
-        // without an HWND hits WPF's internal Window.GetWindowMinMax() -> Invariant.FailFast crash!
         _card.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
 
-        double w = ActualWidth > 10 ? ActualWidth : (_card.DesiredSize.Width > 10 ? _card.DesiredSize.Width : 362);
-        double h = ActualHeight > 10 ? ActualHeight : (_card.DesiredSize.Height > 10 ? _card.DesiredSize.Height : 415);
+        double w = ActualWidth > 10 ? ActualWidth : (_card.DesiredSize.Width > 10 ? _card.DesiredSize.Width : 366);
+        double h = ActualHeight > 10 ? ActualHeight : (_card.DesiredSize.Height > 10 ? _card.DesiredSize.Height : 495);
 
         double anchorW = anchor.ActualWidth > 0 ? anchor.ActualWidth : anchor.Width;
         double targetLeft = anchor.Left + anchorW - w;
@@ -559,12 +671,29 @@ public sealed class SettingsFlyoutWindow : Window
         _tabAccountBtn.Style = _isGeneralTab ? normal : active;
     }
 
+    private System.Windows.Controls.Button MakeSourceBtn(string label, string url, Action<string> onNavigate)
+    {
+        var btn = new System.Windows.Controls.Button
+        {
+            Content = label,
+            Height = 25,
+            Margin = new Thickness(2, 0, 2, 0),
+            Style = (Style)System.Windows.Application.Current.FindResource("HudPillButton")
+        };
+        btn.Click += (_, _) =>
+        {
+            CloseFlyout();
+            onNavigate(url);
+        };
+        return btn;
+    }
+
     private void AddCornerBtn(UniformGrid grid, OverlayCorner corner, string label, Action<OverlayCorner> onClick)
     {
         var btn = new System.Windows.Controls.Button
         {
             Content = label,
-            Height = 27,
+            Height = 25,
             Margin = new Thickness(2, 0, 2, 0),
             Style = (Style)System.Windows.Application.Current.FindResource("HudPillButton")
         };
@@ -579,7 +708,7 @@ public sealed class SettingsFlyoutWindow : Window
         {
             Content = label,
             ToolTip = $"{w} × {h}",
-            Height = 27,
+            Height = 25,
             Margin = new Thickness(2, 0, 2, 0),
             Style = (Style)System.Windows.Application.Current.FindResource("HudPillButton")
         };
@@ -593,7 +722,7 @@ public sealed class SettingsFlyoutWindow : Window
         var btn = new System.Windows.Controls.Button
         {
             Content = label,
-            Height = 26,
+            Height = 24,
             Margin = new Thickness(2, 0, 2, 0),
             Style = (Style)System.Windows.Application.Current.FindResource("HudPillButton")
         };
@@ -602,12 +731,26 @@ public sealed class SettingsFlyoutWindow : Window
         grid.Children.Add(btn);
     }
 
+    private void AddSpeedBtn(UniformGrid grid, double speed, string label, Action<double> onClick)
+    {
+        var btn = new System.Windows.Controls.Button
+        {
+            Content = label,
+            Height = 23,
+            Margin = new Thickness(2, 0, 2, 0),
+            Style = (Style)System.Windows.Application.Current.FindResource("HudPillButton")
+        };
+        btn.Click += (_, _) => onClick(speed);
+        _speedButtons[speed] = btn;
+        grid.Children.Add(btn);
+    }
+
     private static System.Windows.Controls.Button MakeTabButton(string label, Action onClick)
     {
         var btn = new System.Windows.Controls.Button
         {
             Content = label,
-            Height = 27,
+            Height = 26,
             Padding = new Thickness(9, 2, 9, 2),
             Margin = new Thickness(0, 0, 5, 0)
         };
@@ -652,15 +795,15 @@ public sealed class SettingsFlyoutWindow : Window
         Text = text,
         Foreground = BrushFromHex("#94A3B8"),
         FontFamily = new System.Windows.Media.FontFamily("Segoe UI Semibold"),
-        FontSize = 11,
-        Margin = new Thickness(2, 0, 0, 5)
+        FontSize = 10.5,
+        Margin = new Thickness(2, 0, 0, 4)
     };
 
     private static TextBlock MakeSliderLabel(string text) => new()
     {
         Text = text,
         Foreground = BrushFromHex("#CBD5E1"),
-        FontSize = 11.5,
+        FontSize = 11,
         VerticalAlignment = VerticalAlignment.Center
     };
 
@@ -669,17 +812,17 @@ public sealed class SettingsFlyoutWindow : Window
         Text = text,
         Foreground = BrushFromHex("#F8FAFC"),
         FontFamily = new System.Windows.Media.FontFamily("Segoe UI Semibold"),
-        FontSize = 11.5,
+        FontSize = 11,
         TextAlignment = TextAlignment.Right,
         VerticalAlignment = VerticalAlignment.Center
     };
 
     private static Grid MakeSliderRow(TextBlock label, Slider slider, TextBlock valueText)
     {
-        var g = new Grid { Margin = new Thickness(2, 2, 2, 6) };
+        var g = new Grid { Margin = new Thickness(2, 1, 2, 4) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(74) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
 
         g.Children.Add(label);
         Grid.SetColumn(slider, 1);
@@ -695,7 +838,7 @@ public sealed class SettingsFlyoutWindow : Window
         {
             Content = label,
             Style = (Style)System.Windows.Application.Current.FindResource("HudToggleSwitch"),
-            Margin = new Thickness(2, 3, 2, 3)
+            Margin = new Thickness(2, 2, 2, 2)
         };
         cb.Checked += (_, _) => { if (!_suppressEvents) onChanged(true); };
         cb.Unchecked += (_, _) => { if (!_suppressEvents) onChanged(false); };
@@ -705,7 +848,7 @@ public sealed class SettingsFlyoutWindow : Window
     private (Grid row, TextBlock keyText) MakeDynamicHotkeyRow(string keys, string descKey)
     {
         var g = new Grid { Margin = new Thickness(0, 2, 0, 2) };
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(132) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(142) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var keyTb = new TextBlock
@@ -713,7 +856,7 @@ public sealed class SettingsFlyoutWindow : Window
             Text = keys,
             Foreground = BrushFromHex("#FB7185"),
             FontFamily = new System.Windows.Media.FontFamily("Consolas"),
-            FontSize = 10.5,
+            FontSize = 10,
             FontWeight = FontWeights.SemiBold
         };
         var pill = new Border
@@ -732,7 +875,7 @@ public sealed class SettingsFlyoutWindow : Window
         {
             Text = Loc.T(descKey),
             Foreground = BrushFromHex("#CBD5E1"),
-            FontSize = 11,
+            FontSize = 10.8,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
@@ -745,7 +888,7 @@ public sealed class SettingsFlyoutWindow : Window
     private Grid MakeHotkeyRow(string keys, string descKey)
     {
         var g = new Grid { Margin = new Thickness(0, 2, 0, 2) };
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(132) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(142) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var pill = new Border
@@ -761,7 +904,7 @@ public sealed class SettingsFlyoutWindow : Window
                 Text = keys,
                 Foreground = BrushFromHex("#FB7185"),
                 FontFamily = new System.Windows.Media.FontFamily("Consolas"),
-                FontSize = 10.5,
+                FontSize = 10,
                 FontWeight = FontWeights.SemiBold
             }
         };
@@ -771,7 +914,7 @@ public sealed class SettingsFlyoutWindow : Window
         {
             Text = Loc.T(descKey),
             Foreground = BrushFromHex("#CBD5E1"),
-            FontSize = 11,
+            FontSize = 10.8,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
         };

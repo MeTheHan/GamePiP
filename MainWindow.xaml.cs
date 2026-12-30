@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Forms;
@@ -14,6 +15,7 @@ namespace GamePiP;
 public partial class MainWindow : Window
 {
     private const double TopBarHeight = 34.0;
+    private const double AspectRatio = 16.0 / 9.0;
 
     // Global Hotkey IDs
     private const int HK_TOGGLE_VISIBILITY = 9001;
@@ -28,6 +30,8 @@ public partial class MainWindow : Window
     private const int HK_OPACITY_DOWN = 9010;
     private const int HK_SEEK_BACK = 9011;
     private const int HK_SEEK_FWD = 9012;
+    private const int HK_VOL_UP = 9013;
+    private const int HK_VOL_DOWN = 9014;
     private const int HK_TEST_PROBE = 9099;
 
     private readonly AppSettings _settings;
@@ -154,6 +158,7 @@ public partial class MainWindow : Window
 
         _settingsFlyout = new SettingsFlyoutWindow(
             owner: this,
+            onNavigateSource: NavigateDirectUrl,
             onSnapCorner: corner =>
             {
                 if (_isExpandedBrowse) ExitExpandedBrowse(animate: false);
@@ -176,8 +181,15 @@ public partial class MainWindow : Window
             },
             onOpacityChanged: SetOpacityLive,
             onVolumeChanged: SetVolumeLive,
+            onSpeedChanged: SetPlaybackSpeedLive,
             onVideoOnlyChanged: SetVideoOnlyMode,
             onAutoSkipChanged: SetAutoSkipAds,
+            onAspectRatioChanged: enabled =>
+            {
+                _settings.LockAspectRatio = enabled;
+                _settings.ScheduleSave();
+                ShowHudToast(enabled ? Loc.T("toast.aspect.on") : Loc.T("toast.aspect.off"), 1400);
+            },
             onAnimationsChanged: enabled =>
             {
                 _settings.SmoothAnimations = enabled;
@@ -188,6 +200,14 @@ public partial class MainWindow : Window
             {
                 AppSettings.SetStartWithWindows(enabled);
                 ShowHudToast(enabled ? Loc.T("toast.startup.on") : Loc.T("toast.startup.off"), 1400);
+            },
+            onHelperHotkeysChanged: enabled =>
+            {
+                _settings.EnableHelperHotkeys = enabled;
+                _settings.ScheduleSave();
+                UnregisterAllHotKeys();
+                RegisterAllHotKeys();
+                ShowHudToast(enabled ? Loc.T("toast.helpers.on") : Loc.T("toast.helpers.off"), 1500);
             },
             onLanguageChanged: ChangeLanguage,
             onChangeLockHotkey: () => PromptUserForLockHotkey(isLockingNow: false),
@@ -224,6 +244,20 @@ public partial class MainWindow : Window
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         await InitializeWebViewAsync();
+        _ = CheckForUpdatesSilentlyAsync();
+    }
+
+    private async Task CheckForUpdatesSilentlyAsync()
+    {
+        await Task.Delay(3500);
+        var update = await UpdateChecker.CheckForUpdateAsync();
+        if (update == null || !IsLoaded) return;
+
+        Dispatcher.Invoke(() =>
+        {
+            _settingsFlyout?.SetAvailableUpdate(update);
+            ShowHudToast(Loc.T("toast.update").Replace("{ver}", update.LatestVersion), 3200);
+        });
     }
 
     private async Task InitializeWebViewAsync()
@@ -315,9 +349,14 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// Asks the user to choose their own custom Lock / Unlock shortcut before hard-locking (or when changing in Settings).
-    /// </summary>
+    private void NavigateDirectUrl(string url)
+    {
+        if (WebView.CoreWebView2 == null) return;
+        _settings.LastUrl = url;
+        _settings.ScheduleSave();
+        WebView.CoreWebView2.Navigate(url);
+    }
+
     private bool PromptUserForLockHotkey(bool isLockingNow)
     {
         if (_isModalOpen) return false;
@@ -326,7 +365,6 @@ public partial class MainWindow : Window
         if (_isLocked) SetLockMode(false);
 
         _isModalOpen = true;
-        // Temporarily release hotkeys so user can test any key (including current binding) without false conflicts
         UnregisterAllHotKeys();
 
         bool saved = false;
@@ -383,7 +421,6 @@ public partial class MainWindow : Window
             return;
         }
 
-        // First time locking: ask user to pick their own Lock/Unlock shortcut!
         if (!_settings.HasConfiguredLockHotkey)
         {
             if (!PromptUserForLockHotkey(isLockingNow: true))
@@ -426,7 +463,7 @@ public partial class MainWindow : Window
         {
             bool useCleanVideo = _settings.VideoOnlyMode && !_isExpandedBrowse;
             await WebView.CoreWebView2.ExecuteScriptAsync(
-                YouTubeHelper.GetCleanModeScript(useCleanVideo, _settings.AutoSkipAds, _settings.Volume));
+                YouTubeHelper.GetCleanModeScript(useCleanVideo, _settings.AutoSkipAds, _settings.Volume, _settings.PlaybackSpeed));
         }
         catch { }
     }
@@ -445,11 +482,13 @@ public partial class MainWindow : Window
     {
         if (_hwnd == IntPtr.Zero) return;
 
-        // 1. Always register the user's custom Lock/Unlock hotkey first (highest priority!)
+        // 1. Always register the user's custom Lock/Unlock hotkey first
         var lockHk = _settings.GetLockHotkey();
         NativeMethods.RegisterHotKey(_hwnd, HK_TOGGLE_LOCK, lockHk.Modifiers | NativeMethods.MOD_NOREPEAT, lockHk.VirtualKey);
 
-        // 2. Register secondary helper hotkeys (won't overwrite user's custom lock key)
+        // 2. Register helper shortcuts only when enabled in Settings
+        if (!_settings.EnableHelperHotkeys) return;
+
         uint ctrlAlt = NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_NOREPEAT;
 
         NativeMethods.RegisterHotKey(_hwnd, HK_TOGGLE_VISIBILITY, ctrlAlt, 0x48); // H
@@ -463,6 +502,8 @@ public partial class MainWindow : Window
         NativeMethods.RegisterHotKey(_hwnd, HK_OPACITY_DOWN, ctrlAlt, 0x28);      // Down
         NativeMethods.RegisterHotKey(_hwnd, HK_SEEK_BACK, ctrlAlt, 0x25);         // Left
         NativeMethods.RegisterHotKey(_hwnd, HK_SEEK_FWD, ctrlAlt, 0x27);          // Right
+        NativeMethods.RegisterHotKey(_hwnd, HK_VOL_UP, ctrlAlt, 0x21);            // PageUp
+        NativeMethods.RegisterHotKey(_hwnd, HK_VOL_DOWN, ctrlAlt, 0x22);          // PageDown
     }
 
     private void UnregisterAllHotKeys()
@@ -474,7 +515,7 @@ public partial class MainWindow : Window
             HK_TOGGLE_VISIBILITY, HK_TOGGLE_LOCK,
             HK_SNAP_TL, HK_SNAP_TR, HK_SNAP_BL, HK_SNAP_BR,
             HK_PLAY_PAUSE, HK_MUTE, HK_OPACITY_UP, HK_OPACITY_DOWN,
-            HK_SEEK_BACK, HK_SEEK_FWD
+            HK_SEEK_BACK, HK_SEEK_FWD, HK_VOL_UP, HK_VOL_DOWN
         ];
 
         foreach (int id in ids)
@@ -483,19 +524,29 @@ public partial class MainWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        // WPF's internal WindowFilterMessage (Hook #1) strips WS_EX_LAYERED from STYLESTRUCT.styleNew
-        // whenever AllowsTransparency == false. Restore WS_EX_LAYERED right back in Hook #2 so
-        // native Win32 WS_EX_LAYERED | WS_EX_TRANSPARENT click-through and LWA_ALPHA opacity work 100%!
+        // Defeat WPF's AllowsTransparency=False handler that strips WS_EX_LAYERED on WM_STYLECHANGING
         if (msg == NativeMethods.WM_STYLECHANGING && wParam.ToInt32() == NativeMethods.GWL_EXSTYLE && lParam != IntPtr.Zero)
         {
-            int styleNew = System.Runtime.InteropServices.Marshal.ReadInt32(lParam, 4);
+            int styleNew = Marshal.ReadInt32(lParam, 4);
             styleNew |= NativeMethods.WS_EX_LAYERED;
-            System.Runtime.InteropServices.Marshal.WriteInt32(lParam, 4, styleNew);
+            Marshal.WriteInt32(lParam, 4, styleNew);
             handled = true;
             return IntPtr.Zero;
         }
 
-        // Hard-lock double defense: eat any mouse hit-test or mouse-activate message while locked
+        // Smooth native 16:9 aspect-ratio lock during manual edge/corner resize (zero letterbox bars!)
+        if (msg == NativeMethods.WM_SIZING &&
+            _settings.LockAspectRatio &&
+            !_isLocked &&
+            !_isExpandedBrowse &&
+            lParam != IntPtr.Zero)
+        {
+            Enforce16By9Sizing(wParam.ToInt32(), lParam);
+            handled = true;
+            return new IntPtr(1);
+        }
+
+        // Hard-lock defense: eat any mouse hit-test or activate message while locked
         if (_isLocked)
         {
             if (msg == NativeMethods.WM_NCHITTEST)
@@ -527,6 +578,8 @@ public partial class MainWindow : Window
                 case HK_MUTE: _ = ToggleMuteAsync(); break;
                 case HK_OPACITY_UP: AdjustOpacity(+0.10); break;
                 case HK_OPACITY_DOWN: AdjustOpacity(-0.10); break;
+                case HK_VOL_UP: AdjustVolume(+10); break;
+                case HK_VOL_DOWN: AdjustVolume(-10); break;
                 case HK_SEEK_BACK: _ = SeekVideoAsync(-10); break;
                 case HK_SEEK_FWD: _ = SeekVideoAsync(+10); break;
                 default: handled = false; break;
@@ -534,6 +587,39 @@ public partial class MainWindow : Window
         }
 
         return IntPtr.Zero;
+    }
+
+    private void Enforce16By9Sizing(int edge, IntPtr rectPtr)
+    {
+        var rect = Marshal.PtrToStructure<NativeMethods.RECT>(rectPtr);
+
+        double dpiY = 1.0;
+        var src = PresentationSource.FromVisual(this);
+        if (src?.CompositionTarget != null)
+            dpiY = src.CompositionTarget.TransformToDevice.M22;
+
+        int barPx = (int)Math.Round((TopBarHeight + 2) * dpiY);
+        int minW = (int)Math.Round(280 * dpiY);
+        int minVideoH = (int)Math.Round(158 * dpiY);
+
+        int width = Math.Max(minW, rect.Right - rect.Left);
+        int videoH = Math.Max(minVideoH, (rect.Bottom - rect.Top) - barPx);
+
+        if (edge is NativeMethods.WMSZ_TOP or NativeMethods.WMSZ_BOTTOM)
+        {
+            int targetW = Math.Max(minW, (int)Math.Round(videoH * AspectRatio));
+            rect.Right = rect.Left + targetW;
+        }
+        else
+        {
+            int targetTotalH = Math.Max(minVideoH, (int)Math.Round(width / AspectRatio)) + barPx;
+            if (edge is NativeMethods.WMSZ_TOPLEFT or NativeMethods.WMSZ_TOPRIGHT)
+                rect.Top = rect.Bottom - targetTotalH;
+            else
+                rect.Bottom = rect.Top + targetTotalH;
+        }
+
+        Marshal.StructureToPtr(rect, rectPtr, false);
     }
 
     public void ShowAndUnlock()
@@ -596,9 +682,6 @@ public partial class MainWindow : Window
             _settingsFlyout?.CloseFlyout();
             _isExpandedBrowse = false;
 
-            // IMPORTANT: Do NOT toggle ShowInTaskbar, ResizeMode, or WebView.IsEnabled / EnableWindow!
-            // Disabling WebView2's D3D child HWNDs causes Chromium's swapchain to turn gray on unlock.
-            // Top-level WS_EX_LAYERED | WS_EX_TRANSPARENT already bypasses hit-testing at the Windows kernel level!
             TopBar.Visibility = Visibility.Collapsed;
             OuterBorder.BorderThickness = new Thickness(0);
             IsHitTestVisible = false;
@@ -800,6 +883,25 @@ public partial class MainWindow : Window
             _ = WebView.CoreWebView2.ExecuteScriptAsync(YouTubeHelper.SetVolumeScript(clamped));
     }
 
+    private void AdjustVolume(int delta)
+    {
+        int next = Math.Clamp(_settings.Volume + delta, 0, 100);
+        SetVolumeLive(next);
+        _settingsFlyout?.SyncState(_settings);
+        ShowHudToast($"{Loc.T("toast.volume")}: {next}%", 1200);
+    }
+
+    private void SetPlaybackSpeedLive(double speed)
+    {
+        double clamped = Math.Clamp(speed, 0.5, 2.0);
+        _settings.PlaybackSpeed = clamped;
+        _settings.ScheduleSave();
+        _settingsFlyout?.SyncState(_settings);
+        if (WebView.CoreWebView2 != null)
+            _ = WebView.CoreWebView2.ExecuteScriptAsync(YouTubeHelper.SetPlaybackSpeedScript(clamped));
+        ShowHudToast($"{Loc.T("toast.speed")}: {clamped:0.##}x", 1200);
+    }
+
     private void SetVideoOnlyMode(bool enabled)
     {
         _settings.VideoOnlyMode = enabled;
@@ -940,7 +1042,7 @@ public partial class MainWindow : Window
 
     private void HomeBtn_Click(object sender, RoutedEventArgs e)
     {
-        WebView.CoreWebView2?.Navigate("https://www.youtube.com");
+        WebView.CoreWebView2?.Navigate(YouTubeHelper.YouTubeHomeUrl);
     }
 
     private void SignInBtn_Click(object sender, RoutedEventArgs e) => OpenSignInWindow();
