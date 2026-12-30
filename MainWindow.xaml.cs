@@ -596,14 +596,13 @@ public partial class MainWindow : Window
             _settingsFlyout?.CloseFlyout();
             _isExpandedBrowse = false;
 
-            // IMPORTANT: Do NOT toggle WPF ShowInTaskbar or ResizeMode here — WPF rewrites GWL_EXSTYLE
-            // when those change and silently wipes out WS_EX_LAYERED / WS_EX_TRANSPARENT!
-            // Win32 WS_EX_TOOLWINDOW handles hiding from Taskbar & Alt+Tab cleanly without clobbering styles.
+            // IMPORTANT: Do NOT toggle ShowInTaskbar, ResizeMode, or WebView.IsEnabled / EnableWindow!
+            // Disabling WebView2's D3D child HWNDs causes Chromium's swapchain to turn gray on unlock.
+            // Top-level WS_EX_LAYERED | WS_EX_TRANSPARENT already bypasses hit-testing at the Windows kernel level!
             TopBar.Visibility = Visibility.Collapsed;
             OuterBorder.BorderThickness = new Thickness(0);
             IsHitTestVisible = false;
             Focusable = false;
-            WebView.IsEnabled = false;
             Title = Loc.T("app.title.locked");
 
             double targetW = _settings.VideoWidth;
@@ -623,7 +622,6 @@ public partial class MainWindow : Window
         }
         else
         {
-            WebView.IsEnabled = true;
             IsHitTestVisible = true;
             Focusable = true;
             TopBar.Visibility = Visibility.Visible;
@@ -636,7 +634,10 @@ public partial class MainWindow : Window
 
             NativeMethods.ApplyOverlayWindowStyles(_hwnd, false, _settings.Opacity);
             _ = ApplyPointerBlockScriptAsync(false);
-            GlideBounds(tx, ty, targetW, targetH, _settings.SmoothAnimations);
+            GlideBounds(tx, ty, targetW, targetH, _settings.SmoothAnimations, () =>
+            {
+                _ = ApplyCleanVideoScriptAsync();
+            });
         }
 
         _trayManager?.UpdateState(IsVisible, _isLocked);

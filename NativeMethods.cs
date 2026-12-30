@@ -135,28 +135,6 @@ internal static class NativeMethods
 
         byte alpha = (byte)Math.Clamp(Math.Round(opacity * 255.0), 40, 255);
         SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
-
-        // Also lock/unlock all child HWNDs (HwndHost + Chrome_WidgetWin_0/1)
-        ApplyChildClickThrough(hwnd, clickThrough);
-    }
-
-    public static void ApplyChildClickThrough(IntPtr parentHwnd, bool clickThrough)
-    {
-        if (parentHwnd == IntPtr.Zero) return;
-
-        EnumChildWindows(parentHwnd, (child, _) =>
-        {
-            long childEx = GetExStyle(child);
-            long nextEx = clickThrough
-                ? (childEx | WS_EX_TRANSPARENT)
-                : (childEx & ~WS_EX_TRANSPARENT);
-
-            if (nextEx != childEx)
-                SetExStyle(child, nextEx);
-
-            EnableWindow(child, !clickThrough);
-            return true;
-        }, IntPtr.Zero);
     }
 
     public static void UpdateOpacityFast(IntPtr hwnd, bool clickThrough, double opacity)
