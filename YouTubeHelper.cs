@@ -227,12 +227,17 @@ internal static class YouTubeHelper
         })();
         """;
 
-    public static string SetPointerBlockScript(bool locked)
+    public static string SetPointerBlockScript(bool locked, string unlockKeyDisplay)
     {
         string enabled = locked ? "true" : "false";
+        string escapedKey = (unlockKeyDisplay ?? string.Empty)
+            .Replace("\\", "\\\\")
+            .Replace("'", "\\'");
+
         return $$"""
         (function() {
             let s = document.getElementById('gamepip-lock-style');
+            let hint = document.getElementById('gamepip-unlock-hint');
             if ({{enabled}}) {
                 if (!s) {
                     s = document.createElement('style');
@@ -241,8 +246,31 @@ internal static class YouTubeHelper
                 }
                 s.textContent = 'html, body, * { pointer-events: none !important; user-select: none !important; cursor: default !important; }';
                 if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-            } else if (s) {
-                s.remove();
+
+                if (!hint) {
+                    hint = document.createElement('div');
+                    hint.id = 'gamepip-unlock-hint';
+                    hint.style.cssText = [
+                        'position:fixed',
+                        'right:6px',
+                        'bottom:5px',
+                        'z-index:2147483647',
+                        'font:600 9.5px/1.1 Consolas,"Segoe UI",sans-serif',
+                        'color:rgba(248,250,252,0.52)',
+                        'background:rgba(10,13,20,0.42)',
+                        'border:1px solid rgba(255,255,255,0.09)',
+                        'border-radius:4px',
+                        'padding:2px 5px',
+                        'letter-spacing:0.3px',
+                        'pointer-events:none',
+                        'user-select:none'
+                    ].join('!important;') + '!important;';
+                    (document.body || document.documentElement).appendChild(hint);
+                }
+                hint.textContent = '{{escapedKey}}';
+            } else {
+                if (s) s.remove();
+                if (hint) hint.remove();
             }
         })();
         """;

@@ -436,7 +436,7 @@ public partial class MainWindow : Window
         if (WebView.CoreWebView2 == null) return;
         try
         {
-            await WebView.CoreWebView2.ExecuteScriptAsync(YouTubeHelper.SetPointerBlockScript(locked));
+            await WebView.CoreWebView2.ExecuteScriptAsync(YouTubeHelper.SetPointerBlockScript(locked, LockKeyText));
         }
         catch { }
     }
